@@ -72,16 +72,24 @@ public class Explorer extends Screen {
     
     app.textFont(engine.DEFAULT_FONT, 50);
     app.textSize(TEXT_SIZE);
+    
+    int index = 0;
+    
+    
     for (int i = 0; i < file.currentFiles.length; i++) {
       float textHeight = app.textAscent() + app.textDescent();
       float x = 50;
       float wi = TEXT_SIZE + 20;
-      float y = 150 + i*TEXT_SIZE+scrollOffset;
+      float y = 150 + index*TEXT_SIZE+scrollOffset;
+      
       
       // Sorry not sorry
       try {
         if (file.currentFiles[i] != null) {
-          if (engine.mouseX() > x && engine.mouseX() < x + app.textWidth(file.currentFiles[i].filename) + wi && engine.mouseY() > y && engine.mouseY() < textHeight + y) {
+          
+          if (!file.getExt(file.currentFiles[i].filename).equals(engine.SKETCHIO_EXTENSION()) && !file.isDirectory(file.currentFiles[i].path)) continue;
+          
+          if (engine.mouseX() > x && engine.mouseX() < x + app.textWidth(file.currentFiles[i].filename) + wi && engine.mouseY() > y && engine.mouseY() < textHeight + y && !engine.inputPromptShown) {
             // if mouse is overing over text, change the color of the text
             app.fill(100, 0, 255);
             app.tint(100, 0, 255);
@@ -102,6 +110,7 @@ public class Explorer extends Screen {
           app.textAlign(LEFT, TOP);
           app.text(file.currentFiles[i].filename, x + wi, y);
           app.noTint();
+          index++;
         }
       }
       catch (ArrayIndexOutOfBoundsException e) {
@@ -112,7 +121,7 @@ public class Explorer extends Screen {
       }
     }
     
-    scrollBottom = max(0, (file.currentFiles.length*TEXT_SIZE-HEIGHT+BOTTOM_SCROLL_EXTEND));
+    scrollBottom = max(0, (index*TEXT_SIZE-HEIGHT+BOTTOM_SCROLL_EXTEND));
   }
     
   
@@ -155,7 +164,7 @@ public class Explorer extends Screen {
           String name = file.currentDir+engine.promptInput;
           createNewProject(name);
           refreshDir();
-          file.open(name+"."+engine.SKETCHIO_EXTENSION);
+          file.open(name+"."+engine.SKETCHIO_EXTENSION());
         }
       };
       
@@ -235,7 +244,7 @@ public class Explorer extends Screen {
         ui.loadingIcon(WIDTH/2, HEIGHT/2);
       }
       else {
-        scrollOffset = input.processScroll(scrollOffset, 0., scrollBottom+1.0);
+        if (!engine.inputPromptShown) scrollOffset = input.processScroll(scrollOffset, 0., scrollBottom+1.0);
         renderDir();
       }
       

@@ -7,7 +7,7 @@ import java.io.PrintWriter;
 *********************************** Sketchio ***********************************
 *     A fork of the Timeway engine repurposed to be the new Sketchiepad.
 * 
-* PRODUCT GOAL: To be a simple editor for making and rendering animations really quickly.
+* GOAL: To be a simple editor for making and rendering animations really quickly.
 * Originally aimed for programmers, but designed to be used by non-programmer artists.
 * All the tools needed to make an animation are provided from the get-go.
 * For programmers, a full API is provided as well as templates for useful effects.

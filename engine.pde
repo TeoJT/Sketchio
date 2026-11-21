@@ -6,7 +6,6 @@ import java.io.FileNotFoundException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.io.FileOutputStream;
-import org.freedesktop.gstreamer.*;
 import java.io.InputStream;
 import java.io.FileOutputStream;
 import java.net.URL;
@@ -28,7 +27,6 @@ import java.util.ArrayList;
 import java.util.List;
 import com.sun.jna.Native;
 import com.sun.jna.Structure;
-import processing.video.Movie;
 import gifAnimation.*;
 import java.net.URLClassLoader;
 import java.net.URL;
@@ -41,6 +39,8 @@ import java.util.Arrays;   // Used by the stack class at the bottom
 import java.util.Collections;
 import java.lang.reflect.InvocationTargetException;
 import java.util.concurrent.TimeUnit;
+import javax.sound.sampled.*;
+
 
 
 //Garbage Collection Tuning: While you can't change the heap size dynamically, you can tune garbage collection behavior using JVM options such as:
@@ -54,7 +54,7 @@ import java.util.concurrent.TimeUnit;
 public class TWEngine {
   //*****************CONSTANTS SETTINGS**************************
   // Info and versioning
-  private static final String VERSION     = "0.2.0";
+  private static final String VERSION     = "0.2.2";
   
   public String getAppName() {
     return "Timeway";
@@ -74,15 +74,26 @@ public class TWEngine {
 
   // Paths
   //public final String WINDOWS_CMD         = "engine/shell/mywindowscommand.bat";
-  public final String POCKET_PATH         = "pocket/";
-  public final String TEMPLATES_PATH      = "engine/realmtemplates/";
-  public final String EVERYTHING_TXT_PATH = "engine/everything.txt";
-  public final String DEFAULT_MUSIC_PATH  = "engine/music/default.wav";
-  public       String DEFAULT_UPDATE_PATH = "";  // Set up by setup()
-  public final String BOILERPLATE_PATH    = "engine/other/plugin_boilerplate.java";
-  public final String PDFTOPNG_PATH       = "engine/bin/windows/pdftopng.exe";
-  public final String LOW_MEM_EXE         = "engine/other/run_low_mem.exe";
-  public final String NORMAL_MEM_EXE      = "engine/other/run_normal.exe";
+  public String POCKET_PATH() { return "pocket/"; }
+  public String TEMPLATES_PATH() { return "engine/realmtemplates/"; }
+  public String EVERYTHING_TXT_PATH() { return "engine/everything.txt"; }
+  public String DEFAULT_MUSIC_PATH() { return "engine/music/default.wav"; }
+  public String DEFAULT_UPDATE_PATH = "";
+  public String BOILERPLATE_PATH() { return "engine/other/plugin_boilerplate.java"; }
+  public String LOW_MEM_EXE() { return "engine/other/run_low_mem.exe"; }
+  public String NORMAL_MEM_EXE() { return "engine/other/run_normal.exe"; }
+  
+  public String PDFTOPNG_PATH() { 
+    if (isWindows()) return "engine/bin/windows/pdftopng.exe"; 
+    if (isLinux())   return "engine/bin/linux/pdftopng"; 
+    return null;
+  }
+  
+  public String FFMPEG_PATH() { 
+    if (isWindows()) return "engine/bin/windows/ffmpeg.exe"; 
+    if (isLinux())   return "engine/bin/linux/ffmpeg"; 
+    return null;
+  }
   
   public String CONSOLE_FONT() {return "engine/font/SourceCodePro-Regular.ttf";}
   public String IMG_PATH() {return "engine/img/";}
@@ -95,6 +106,7 @@ public class TWEngine {
   public String STATS_FILE() { return "stats.json"; }
   public String PATH_SPRITES_ATTRIB() { return "engine/spritedata/"; }
   public String CACHE_INFO() { return "cache_info.json"; }
+  public String ICONS_PATH() { return "icons/"; }
 
   // Static constants
   public static final float   KEY_HOLD_TIME       = 30.; // 30 frames
@@ -104,8 +116,6 @@ public class TWEngine {
   public static final int     MAX_RAM_NORMAL = 1024*1024*1024; // 1GB
   public static final int     MAX_RAM_LIMITED = 1024*1024*200; // 200MB
   
-  public boolean CACHE_MUSIC = false;
-  
 
   // Dynamic constants (changes based on things like e.g. configuration file)
   public       PFont  DEFAULT_FONT;
@@ -113,9 +123,9 @@ public class TWEngine {
   public       String DEFAULT_FONT_NAME = "Typewriter";
 
   
-  public final String SKETCHIO_EXTENSION = "sketchio";
-  public final String ENTRY_EXTENSION = "timewayentry";
-  public final String SHORTCUT_EXTENSION = "timewayshortcut";
+  public String SKETCHIO_EXTENSION() { return "sketchio"; }
+  public String ENTRY_EXTENSION() { return "timewayentry"; }
+  public String SHORTCUT_EXTENSION() { return "timewayshortcut"; }
 
 
   //*************************************************************
@@ -578,6 +588,7 @@ public class TWEngine {
     // You shouldn't call this every frame
     public void setAwake() {
       sleepyMode = false;
+      Thread.dumpStack();
       if (getPowerMode() == PowerMode.SLEEPY) {
         putFPSSystemIntoGraceMode();
         setPowerMode(powerModeBefore);
@@ -2177,7 +2188,7 @@ public class TWEngine {
           valFloat = min+((mouseX()-x-CONTROL_X)/(wi-CONTROL_X))*(max-min);
           valFloat = min(max(valFloat, min), max);
           float percentage = valFloat/max;     // Used for sound.
-          sound.setSoundVolume("scroller", min(pow(abs(percentage-percentBefore)*200f, 2f), 1.0f));
+          sound.setSoundVolume("scroller", percentage != percentBefore ? 1f : 0f);
           power.setAwake();
         }
         else if (usingNode == null) {
@@ -2524,887 +2535,492 @@ public class TWEngine {
 
 
 
-
-
-
+  
+  
+  
+  
+  // A good workaround for playing OGG:
+  //ProcessBuilder pb = new ProcessBuilder(
+  //  "ffmpeg.exe",
+  //  "-y",
+  //  "-i", "input.ogg",
+  //  "-ar", "44100",
+  //  "-ac", "2",
+  //  "output.wav"
+  //);
+  
+  //pb.inheritIO();
+  //Process p = pb.start();
+  //p.waitFor();
 
 
   public class AudioModule {
+    public Minim minim = null;         // Initially starts out null, gets set during runtime.
+    private AudioOutput lineOut = null;
+    private AtomicBoolean musicReady = new AtomicBoolean(true);
     private Music streamerMusic;
     private Music streamerMusicFadeTo;
+    public HashMap<String, Sampler> sounds;
+    public float volumeNormal = 1f;
+    public float volumeQuiet = 0f;
+    private int fadeMode = 0;
     
-    private float musicFadeOut = 1.;
-    public final float MUSIC_FADE_SPEED = 0.95;
-    public final float PLAY_DELAY = 0.3;
-    public HashMap<String, SoundFile> sounds;
-    private AtomicBoolean musicReady = new AtomicBoolean(true);
-    private boolean startupGStreamer = true;
-    private boolean reloadMusic = false;
-    private String reloadMusicPath = "";
-    public       float  VOLUME_NORMAL = 1.;
-    public       float  VOLUME_QUIET = 0.;
-    public boolean CACHE_MISS_NO_MUSIC = false;
-    public boolean WAIT_FOR_GSTREAMER_START = false;
+    public static final int FADE_TO = 1;
+    public static final int FADE_AND_STOP = 2;
     
-    public final String MUSIC_CACHE_FILE = "music_cache_02.json";
-    
-    // For when porting to other platforms which don't support gstreamer (*ahem* android *ahem*) 
-    public boolean DISABLE_GSTREAMER = false;
+    private static final float  MUSIC_FADE_SPEED = 2f;
+    private static final float  SFX_SAMPLE_RATE = 44100f;
+    private static final int    STREAM_BUFFER_SIZE = 2048;
+    private static final String DEFAULT_MUSIC = "engine/music/pixelrealm_default_bgm.wav";
     
     
-    // So that we can use both SoundFile and Movie types without complicated code
-    class Music {
-      final int NONE = 0;
-      final int CACHED = 1;
-      final int STREAM = 2;
-      final int ANDROID = 3;
-      int mode = 0;
-      boolean cacheMiss = false;
-      private Movie streamMusic;
-      private SoundFile cachedMusic;
+    public AudioModule() {
+      sounds = new HashMap<String, Sampler>();
+      volumeNormal = settings.getFloat("volume_normal", 1f);
+      volumeQuiet = settings.getFloat("volume_quiet", 0.25f);
+      
+      minim = new Minim(app);
+      //minim.debugOn();
+      
+      if (settings.getString("audio_device", "Auto").equals("Auto")) {
+        autoSelectDevice();
+      }
+      else {
+        selectAudioDevice(settings.getString("audio_device", "Auto"));
+      }
+      
+      // Annnnnnd a error fallback option for when it's needed.
+      if (settings.getBoolean("show_audio_devices_debug", false)) {
+        String devices[] = getAudioDevices();
+        for (String s : devices) {
+          console.log(s);
+        }
+      }
+      // Just make it appear in config.
+      else settings.setBoolean("show_audio_devices_debug", false);
+      
+      lineOut = minim.getLineOut();
+      setMasterVolume(volumeNormal);
+    }
+    
+    private class Music {
+      final int STREAM = 1;
+      final int ANDROID = 2;
+      
+      // The reason we have mode is it was part of a legacy system where we used to switch between
+      // stored audio and streamed audio. In fact, that's the entire reason behind having this music
+      // class; more abstraction.
+      // But now that we're using Minim, we no longer need that cached audio. However, being able to
+      // just "bolt on" Android was super convenient, and it was thanks to this abstraction.
+      // Let's keep mode. We never know when we need to bolt on another way of playing music. Plus we're
+      // still using it for Android.
+      private int mode = 0; 
+      private AudioPlayer streamMusic;
       private AndroidMedia androidMusic;
-      String originalPath = "";
-      float volume = 0.;
+      
+      public class MusicLoadFailException extends RuntimeException {
+        // Literally doesn't need anything in it.
+        // In my opinion, probably one of the weaker java designs, needing to create different classes
+        // just to specify a certain type of exception.
+        // Passing an error code or string into a RuntimeException would 
+      }
       
       // Load cached music
       public Music(String path) {
-        originalPath = path;
-        // If music is still loading, try and get cached entry
-        if (loadingMusic()) {
-          //console.log("Cache music mode");
-          mode = CACHED;
-          
-          String cachePath = tryGetMusicCache(path);
-          SoundFile m = null;
-          if (cachePath.equals(path)) {
-            // Cache doesn't exist.
-          }
-          else {
-            m = new SoundFile(app, cachePath);
-            // TODO: Load in separate thread.
-          }
-          
-          
-          
-          if (m != null) {
-            cachedMusic = m;
-            cachedMusic.amp(1.0);
-          }
-          // If cache miss, this just means we can't play any music until gstreamer has loaded.
-          else {
-            // 3 cases here:
-            // - Don't play any music while gstreamer is still starting up
-            // - Load compressed if gstreamer is starting up (slow, only if file is small enough)
-            // - Play loading music if gstreamer is still starting up and file in question is too long.
-            {
-              // Perform size approximation.
-              // FLAC files not in this list due to them not being supported by soundfile
-              // therefore loading music will play in place.
-              final String ext = file.getExt(path);
-              boolean playDefaultLoadingMusic = true;
-              
-              int COMPRESSED_MAX_SIZE = 1048576*5; // 5mb
-              int UNCOMPRESSED_MAX_SIZE = 1048576*50; // 50mb
-              
-              // We are very careful with our memory.
-              if (lowMemory) {
-                COMPRESSED_MAX_SIZE = 1048576*1; // 1mb
-                UNCOMPRESSED_MAX_SIZE = 1048576*10; // 10mb
-              }
-              
-              // Compressed file formats can take long to decompress,
-              // so we'll only allow a minute or two at most.
-              if (ext.equals("mp3") || ext.equals("ogg")) {
-                File f = new File(path);
-                // Fits compressed size
-                //console.log("Is compressed file "+f.length());
-                playDefaultLoadingMusic = (f.length() > COMPRESSED_MAX_SIZE);
-                //if (playDefaultLoadingMusic) console.log("EXCEEDS max file size");
-              }
-              
-              // Uncompressed files are much faster to load.
-              // Therefore we can have a much higher threashold for wav files
-              else if (ext.equals("wav")) {
-                File f = new File(path);
-                //console.log("Is uncompressed file "+f.length());
-                playDefaultLoadingMusic = (f.length() > UNCOMPRESSED_MAX_SIZE);
-                //if (playDefaultLoadingMusic) console.log("EXCEEDS max file size");
-              }
-              
-              // Determinining default music done
-              // Load default music if it's available.
-              if (playDefaultLoadingMusic) {
-                if (sounds.containsKey("loadingmusic") && !CACHE_MISS_NO_MUSIC) {
-                  cachedMusic = sounds.get("loadingmusic");
-                  mode = CACHED;
-                }
-                // Otherwise don't play any music.
-                else mode = NONE;
-              }
-              // Load and play the music.
-              else {
-                //console.log("Cache miss, direct load");
-                cachedMusic = new SoundFile(app, path, false);  // Yes, on the main thread.
-                mode = CACHED;
-              }
-            }
-            // Later we can use it in the thing etc
-          }
+        if (isAndroid()) {
+          mode = ANDROID;
+          androidMusic = new AndroidMedia(path);
         }
-        // Otherwise use gstreamer
         else {
-          //console.log("Stream music mode");
+          mode = STREAM;
+          streamMusic = minim.loadFile(path, STREAM_BUFFER_SIZE);
           
-          if (isAndroid()) {
-            mode = ANDROID;
-            androidMusic = new AndroidMedia(path);
-          }
-          else {
-            mode = STREAM;
-            if (!DISABLE_GSTREAMER)
-              streamMusic = new Movie(app, path);
+          if (streamMusic == null) {
+            streamMusic = minim.loadFile(APPPATH+DEFAULT_MUSIC, STREAM_BUFFER_SIZE);
+            throw new MusicLoadFailException();
           }
         }
       }
       
       public void play() {
-        if (mode == CACHED) {
-          if (!cachedMusic.isPlaying()) cachedMusic.play(); 
-        } 
-        else if (mode == STREAM && !DISABLE_GSTREAMER) streamMusic.play();
-        else if (mode == ANDROID) androidMusic.loop();     // Here we loop cus this ain't the half-working Movie library, we can freely do that
+        if (mode == STREAM) streamMusic.loop();
+        else if (mode == ANDROID) androidMusic.loop();
       }
       
       public void pause() {
-        if (mode == CACHED) cachedMusic.pause(); 
-        else if (mode == STREAM && !DISABLE_GSTREAMER) streamMusic.pause();
+        if (mode == STREAM) streamMusic.pause();
         else if (mode == ANDROID) androidMusic.pause();
       }
       
       public void stop() {
-        if (mode == CACHED) cachedMusic.stop(); 
-        else if (mode == STREAM && !DISABLE_GSTREAMER) streamMusic.stop();
+        if (mode == STREAM) {
+          streamMusic.pause();
+          streamMusic.rewind();
+        }
         else if (mode == ANDROID) androidMusic.stop();
       }
       
-      public boolean available() {
-        if (mode == STREAM && !DISABLE_GSTREAMER) return streamMusic.available();
-        // No need in android
-        return true;
-      }
-      
-      public void read() {
-        if (mode == STREAM && !DISABLE_GSTREAMER) streamMusic.read();
-        // No need in android
-      }
-      
       public void volume(float vol) {
-        volume = vol;
-        if (mode == CACHED) cachedMusic.amp(vol);
-        else if (mode == STREAM && !DISABLE_GSTREAMER) streamMusic.volume(vol);
+        if (mode == STREAM) streamMusic.setGain(volToGain(vol));
         else if (mode == ANDROID) androidMusic.volume(vol);
       }
       
       public float duration() {
-        if (mode == CACHED) return cachedMusic.duration(); 
-        else if (mode == STREAM && !DISABLE_GSTREAMER) return streamMusic.duration();
-        // Since android loops we don't need to worry about this (for now).
-        return 0.;
+        if (mode == STREAM) return (float)streamMusic.length()/1000f;
+        else if (mode == ANDROID) return 0f; // TODO: Need proper method for Android
+        return 0f;
       }
       
       public float time() {
-        if (mode == CACHED) return cachedMusic.position(); 
-        else if (mode == STREAM && !DISABLE_GSTREAMER) return streamMusic.time();
-        // Since android loops we don't need to worry about this (for now).
-        return 0.;
+        if (mode == STREAM) return (float)streamMusic.position()/1000f;
+        else if (mode == ANDROID) return 0f; // TODO: Need proper method for Android
+        return 0f;
       }
       
       public void sync(float expectedTime) {
         float currentTime = this.time();
         float tolerance = 0.05;
         if ((currentTime > expectedTime+tolerance) || (currentTime < expectedTime-tolerance)) {
-          
           this.jump(expectedTime);
         }
       }
       
       public void jump(float pos) {
-        try {
-          if (mode == CACHED) cachedMusic.jump(pos); 
-          else if (mode == STREAM && !DISABLE_GSTREAMER) streamMusic.jump(pos);
-        }
-        catch (RuntimeException e) {
-          console.warn("Caught failed seek operation");
-        }
-        // Since android loops we don't need to worry about this (for now).
+        if (mode == STREAM) streamMusic.cue(int(pos*1000f));
+        else if (mode == ANDROID) {} // TODO: Need proper method for Android
       }
       
       public boolean isPlaying() {
-        if (mode == CACHED) return cachedMusic.isPlaying(); 
-        else if (mode == STREAM && !DISABLE_GSTREAMER) return streamMusic.isPlaying();
+        if (mode == STREAM) return streamMusic.isPlaying();
         else if (mode == ANDROID) return androidMusic.isPlaying();
         return true;
       }
       
-      public void setReady() {
-        //if (mode == STREAM) streamMusic.playbin.setState(org.freedesktop.gstreamer.State.READY); 
-      }
-      
-      public void playbinSetVolume(float vol) {
-        volume = vol;
-        if (mode == CACHED) {
-          cachedMusic.amp(vol);
-        }
-        else if (mode == STREAM && !DISABLE_GSTREAMER) {
-          streamMusic.playbin.setVolume(vol*masterVolume);
-          streamMusic.playbin.getState();
-        }
+      public void fade(float from, float to, float timeSeconds) {
+        if (mode == STREAM) streamMusic.shiftGain(volToGain(from), volToGain(to), int(timeSeconds*1000f));
         else if (mode == ANDROID) {
-          androidMusic.volume(vol);
+          // TODO: need to implement for android. Is there a method to fade?
         }
       }
       
-      // When gstreamer finally loads, switches seamlessly to gstreamer version.
-      // Note that this should not be called in android mode.
-      public void switchMode() {
-        if (!loadingMusic() && mode != STREAM) {
-          
-          if (!DISABLE_GSTREAMER) {
-            streamMusic = new Movie(app, originalPath);
-          
-            // Transfer cachedMusic properties over to streammusic
-            if (streamMusic != null) {
-              streamMusic.volume(this.volume);
-              
-              // If cachedmusic exists then cachedmusic.isplaying = streammusic.isplaying
-              // Otherwise mode must be NONE so we just kickstart the streamMusic.
-              if (cachedMusic != null) {
-                if (cachedMusic.isPlaying()) {
-                  streamMusic.play();
-                  delay(10);
-                  streamMusic.jump(cachedMusic.position());
-                }
-              }
-              else streamMusic.play();
-              
-              if (mode == CACHED) cachedMusic.stop();
-            }
-          }
-          
-          mode = STREAM;
+      private float volToGain(float vol) {
+        if (vol <= 0f) {
+          return -80f;
         }
+        else {
+          return 20f * (log(vol) / log(10f));
+        }
+      }
+      
+      private float gainToVol(float gain) {
+        if (gain <= -80f) {
+          return 0f;
+        } else {
+          return pow(10f, gain / 20f);
+        }
+      }
+      
+      public float getVolume() {
+        return gainToVol(streamMusic.getGain());
+      }
+      
+      public void close() {
+        if (mode == STREAM) {
+          stop();
+          streamMusic.close();
+        }
+        else if (mode == ANDROID) {} // No need to close in android.
       }
     }
     
-    public AudioModule() {
-      // For now.
-      if (isAndroid()) {
-        DISABLE_GSTREAMER = true;
-      }
-      
-      sounds = new HashMap<String, SoundFile>();
-      CACHE_MUSIC = settings.getBoolean("music_caching", true) && enableCaching;
-      VOLUME_NORMAL = settings.getFloat("volume_normal", 1f);
-      VOLUME_QUIET = settings.getFloat("volume_quiet", 0.25f);
-      CACHE_MISS_NO_MUSIC = settings.getBoolean("cache_miss_no_music", false);
-      WAIT_FOR_GSTREAMER_START = settings.getBoolean("gstreamer_startup_wait", false);
-      setMasterVolume(VOLUME_NORMAL);
-      startupGStreamer = true;
+    private boolean isSupportedMinim(String path) {
+      String ext = file.getExt(path);
+      if (ext.equals("wav")
+        || ext.equals("mp3")
+        
+        // Minim formats
+        || ext.equals("aiff")
+        || ext.equals("au")
+        || ext.equals("snd"))
+        return true;
+      else
+        return false;
     }
     
     public void setNormalVolume() {
-      setMasterVolume(VOLUME_NORMAL);
+      setMasterVolume(volumeNormal);
     }
     
     public void setQuietVolume() {
-      setMasterVolume(VOLUME_QUIET);
+      setMasterVolume(volumeQuiet);
     }
     
-    
-    //@SuppressWarnings("unused")
-    public void saveAsWav(SoundFile s, int sampleRate, String path) {
-      // Android uses a completely different audio system and caching isn't needed 
-      // (cus we don't need to wait for gstreamer to start up), so we disable caching
-      // music, it's not needed.
-      if (!isAndroid()) {
-        AudioSample a = (AudioSample)s;
-        
-        // Only allow a maximum of a minute of audio data to be loaded
-        int size = min(a.frames()*a.channels(), 60*a.channels()*sampleRate);
-        float[] data = new float[size];
-        a.read(data);
-        int bitDepth = 16;
-        int numChannels = a.channels();
-  
-        byte[] audioData = floatArrayToByteArray(data, bitDepth);
-        
-        saveByteArrayAsWAV(audioData, sampleRate, bitDepth, numChannels, path);
-        
-        updateMusicCache(path);
-        
-        stats.increase("music_cache_files", 1);
-      }
+    public void loadSound(String path) {
       
-      //// TODO: User may close application midway while creating wav which might end up
-      //// in Timeway not loading.
-    }
-
-    //@SuppressWarnings("unused")
-    private byte[] floatArrayToByteArray(float[] floatArray, int bitDepth) {
-        ByteBuffer byteBuffer = ByteBuffer.allocate(floatArray.length * (bitDepth / 8));
-        ByteOrder order = ByteOrder.LITTLE_ENDIAN;
-        
-        byteBuffer.order(order);
-
-        if (bitDepth == 16) {
-            ShortBuffer shortBuffer = byteBuffer.asShortBuffer();
-            short[] shortArray = new short[floatArray.length];
-            float MAX = float(Short.MAX_VALUE);
-            for (int i = 0; i < floatArray.length; i++) {
-                shortArray[i] = (short) (floatArray[i] * MAX);
-            }
-            shortBuffer.put(shortArray);
-        } else if (bitDepth == 32) {
-            FloatBuffer floatBuffer = byteBuffer.asFloatBuffer();
-            floatBuffer.put(floatArray);
-        } else {
-            throw new IllegalArgumentException("Unsupported bit depth: " + bitDepth);
-        }
-
-
-        return byteBuffer.array();
-    }
-    
-    
-    
-    // Basically checks for paths beginning with ?/ which means it's relative path
-    // aka append "/path/to/Timeway/data/" at "?/"
-    private String fromPossibleRelative(String path) {
-      if (path == null) return null;
+      final int MAX_VOICE_COUNT = 1;
       
-      if (path.length() > 1) {
-        if (path.charAt(0) == '?' && path.charAt(1) == '/') {
-          // Return relative path of timeway
-          // Remember apppath includes /data/
-          return APPPATH+path.substring(2);
-        }
-      }
-      return path;
-    }
-    
-    // Converts "C:/path/to/cache/data/" to "?/cache/data/"
-    private String toPossibleRelative(String path) {
-      
-      path = path.replaceAll("\\\\", "/");
-      // We want our cached paths to be relative
-      if (path.contains(APPPATH)) {
-        return "?/"+path.substring(APPPATH.length());
-      }
-      else {
-        // Otherwise return path as is
-        return path;
-      }
-    }
-    
-    
-    // We don't wanna cache music files that are too small cus that will just use up unnecessary cache space.
-    // At the same time, we don't wanna go over the max limit otherwise we could end up with a outofmemory exception.
-    // Remember,
-    // 10MB uncompressed = ~1 minute music
-    private final int MIN_CACHE_SIZE = 1024*1024*6;
-    private final int MAX_CACHE_SIZE = 1024*1024*60;   // Let's go with 60mb ram usage.
-    private final int MAX_CACHE_SIZE_LOW_MEM = 1024*1024*20;
-    private AtomicBoolean caching = new AtomicBoolean(false);
-    
-    // Pass forceScore = -1 to disable force score.
-    private void updateMusicCache(final String ppath) {
-      if (DISABLE_GSTREAMER) return;
-      
-      if ((!CACHE_MUSIC || isAndroid())) return;
-      
-      final String path = ppath.replaceAll("\\\\", "/");
-      
-      if (path.contains(CACHE_PATH)) return; // We ain't gonna cache cache files wtf.
-      
-      // Bug fix to avoid outofmemoryexception, find the size now, not later.
-      // Because we're still loading up the sound file in the background, best we can do here is
-      // make an estimate on how large the file will be.
-      // Here's the rules:
-      // wav: filesize*2
-      // mp3: filesize*10
-      // ogg: filesize*10
-      // anything else: filesize*2
-      int size = 0;
-      int filesize = (int)(new File(path)).length();
-      if (file.getExt(path).equals("wav")) size = filesize*2;
-      else if (file.getExt(path).equals("mp3")) size = filesize*10;
-      else if (file.getExt(path).equals("ogg")) size = filesize*10;
-      else size = filesize*2;
-      
-      int maxCacheSize = MAX_CACHE_SIZE;
-      if (lowMemory) {
-        maxCacheSize = MAX_CACHE_SIZE_LOW_MEM;
-      }
-      
-      // FLAC is not supported by soundfile so don't bother caching that.
-      if (file.getExt(path).equals("flac") || size > maxCacheSize) {
-        //console.log("flac file or file is way too big.");
-        return;
-      }
-      
-      // File too small, not worth caching as this will just waste storage space (it's better just to load it directly).
-      if (size < MIN_CACHE_SIZE) {
-        //console.log("File too small to be worth caching.");
-        return;
-      }
-      
-        boolean cacheLoaded = true;
-        String cacheInfoPath = CACHE_PATH+MUSIC_CACHE_FILE;
-        JSONObject json = null;
-        if (file.exists(cacheInfoPath)) {
-          try {
-            json = app.loadJSONObject(cacheInfoPath);
-            if (json == null) {
-              //console.log("updateMusicCache: couldn't load music cache.");
-              cacheLoaded = false;
-            }
-          }
-          catch (RuntimeException e) {
-            //console.log("updateMusicCache: something's wrong with the music cache json.");
-            cacheLoaded = false;
-          }
-        }
-        else cacheLoaded = false;
-        
-        if (!cacheLoaded || json == null) {
-          json = new JSONObject();
-        }
-        
-        
-        
-        // Save these for later, we'll need the below down there in the code.
-        String tempCacheFilePath = null;
-        
-        boolean createNewEntry = json.isNull(toPossibleRelative(path));
-        if (createNewEntry) {
-          //console.log("no cache, creating new");
+      if (lineOut != null) {
+        if (file.exists(path)) {
+          // Create sound effect with Minim library, attaching it to master out.
+          Sampler newSampler = new Sampler(path, MAX_VOICE_COUNT, minim);
+          newSampler.patch(lineOut);
+          sounds.put(file.getIsolatedFilename(path), newSampler);
         }
         else {
-          tempCacheFilePath = fromPossibleRelative(json.getJSONObject(toPossibleRelative(path)).getString("cache_path"));
-          //console.log("existing cache path");
-        }
-        
-        
-        // Save the actual wav file as cache
-        String cachedPath = "";
-        final String ext = file.getExt(path);
-        // Sometimes the entry can exist but not the cached file.
-        // We can easily just re-create the entry if it's missing.
-        
-        // If it's a wav, there's no need to do converstions into the cache.
-        // Just tell it that the original path is the cached path.
-        if (ext.equals("wav")) {
-          cachedPath = path;
-          //obj.setString("cachePath", cachedFileName.replaceAll("\\\\", "/"));
-        }
-        // Otherwise, begin to load the compressed file, decompress it, and save as wav in cache folder.
-        else {
-          // 2 cases here:
-          // - We're playing music that has never been cached before
-          // - The music has a cache entry but the cache WAV file doesn't exist.
-          String temp = "";
-          // Entry already exists but wav file doesn't
-          if (!createNewEntry) {
-            if (tempCacheFilePath != null && tempCacheFilePath.length() > 0) {
-              temp = tempCacheFilePath;
-              // Only bother creating the new file if it doesn't exist
-              if (file.exists(tempCacheFilePath)) return;  // Nothing more to do here.
-            }
-            else console.bugWarn("updateMusicCache: tempCacheFilePath read a non-existing json string or is null");
-          }
-          // Entry doesn't exist i.e. no cache whatsoever.
-          else {
-            temp = generateCachePath("wav");
-          }
-          
-          // From here we go ahead and generate the cache wav file.
-          
-          final String cachedFilePathFinal = temp;
-          cachedPath = cachedFilePathFinal;
-          
-          if (!DISABLE_GSTREAMER) {
-            // Kickstart the thread that will cache the file.
-            Thread t1 = new Thread(new Runnable() {
-              public void run() {
-                // As soon as we're not caching anymore, take the opportunity and set to true.
-                // Otherwise, wait wait wait
-                while (!caching.compareAndSet(false, true)) {
-                  try {
-                    Thread.sleep(10);
-                  }
-                  catch (InterruptedException e) {
-                    // we don't care.
-                  }
-                }
-                
-                try {
-                  PApplet.println("Caching "+path+"...");
-                  SoundFile s = new SoundFile(app, path);
-                  int samplerate = s.sampleRate();
-                  // Bug fix: mp3 sampleRate() doesn't seem to be very accurate
-                  // for mp3 files
-                  // TODO: Read mp3/ogg header data and determine samplerate there.
-                  //if (ext.equals("mp3")) {
-                  //  samplerate = 48000;
-                  //}
-                  
-                  saveAsWav(s, samplerate, cachedFilePathFinal);
-                  s.removeFromCache();
-                  System.gc();
-                  PApplet.println("DONE SOUND CACHE "+cachedFilePathFinal);
-                  
-                }
-                catch (RuntimeException e) {
-                  console.warn("Sound caching error: "+e.getMessage());
-                }
-                // Release so that another thread can begin its caching process.
-                caching.set(false);
-              }
-            }
-            );
-            //t1.setDaemon(true);
-            t1.start();
-          }
-        }
-        
-        // Save to the cache info
-        // If we get to this point, entry doesn't exist in the cache file/cache file doesn't exist.
-        JSONObject obj = new JSONObject();
-        obj.setString("cache_path", toPossibleRelative(cachedPath));
-        json.setJSONObject(toPossibleRelative(path), obj);
-        try {
-          app.saveJSONObject(json, cacheInfoPath);
-        }
-        catch (RuntimeException e) {
-          console.warn(e.getMessage());
-          console.warn("Failed to write music cache file:");
-        }
-    }
-    
-    
-    public String tryGetMusicCache(String originalPath) {
-      String cacheFilePath = CACHE_PATH+MUSIC_CACHE_FILE;
-      
-      // TODO: Loading it each time is very inefficient, we should probably cache the cache.
-      File f = new File(cacheFilePath);
-      if (f.exists()) {
-        JSONObject json;
-        try {
-          json = app.loadJSONObject(cacheFilePath);
-          if (json == null) {
-            //console.log("cache miss, info file null");
-            return null;
-          }
-        }
-        catch (RuntimeException e) {
-          //console.log("cache miss, info file exception");
-          return null;
-        }
-        
-        
-        // Check cache entry exists
-        String originalPathRel = toPossibleRelative(originalPath);
-        JSONObject entry = json.getJSONObject(originalPathRel);
-        if (entry != null) {
-          // Cache hit. Not done yet tho.
-          String cachePath = fromPossibleRelative(entry.getString("cache_path"));
-          
-          
-          // Check music file actually exists.
-          if (file.exists(cachePath)) {
-            //console.log("cache hit");
-            return cachePath;
-          }
-          else {
-            //console.log("cache miss, cache file doesnt exist");
-            
-          }
-        }
-        else {
-          //console.log("cache miss, entry doesnt exist");
+          console.warn(path+" does not exist.");
         }
       }
       else {
-        //console.log("cache miss, info file doenst exist");
+        console.bugWarn("loadSound: ("+path+") Minim is not ready yet!");
       }
-      
-      return originalPath;
     }
     
-    
-    // Ugly code but secure
-    public boolean loadingMusic() {
-      // In android, we use a completely different system that doesn't need loading.
-      if (isAndroid()) return false;
-      boolean ready = musicReady.get();
-      //if (gstreamerLoading && ready) gstreamerLoading = false;
-      
-      // Not android and gstreamer is disabled.
-      if (DISABLE_GSTREAMER) return true;
-      
-      return !ready;
-    }
-    
-    public SoundFile getSound(String name) {
-      SoundFile sound = sounds.get(name);
+    public Sampler getSound(String name) {
+      Sampler sound = sounds.get(name);
       if (sound == null) {
-        console.bugWarn("getsound: Sound "+name+" doesn't exist!");
-        return null;
+      console.bugWarn("getsound: Sound "+name+" doesn't exist!");
+      return null;
       } else return sound;
     }
-  
+    
+    
     public void playSound(String name) {
       playSound(name, 1.0);
     }
     
-    public void playSoundOnce(String name) {
-      SoundFile s = getSound(name);
-      if (s != null) {
-        if (!s.isPlaying()) s.play();
-      }
-    }
-    
-    public void pauseSound(String name) {
-      SoundFile s = getSound(name);
-      if (s != null) {
-        if (s.isPlaying()) s.pause();
-      }
-    }
-    
     public void playSound(String name, float pitch) {
-      SoundFile s = getSound(name);
+      Sampler s = getSound(name);
       if (s != null) {
-        if (s.isPlaying()) s.stop();
-        s.play(pitch);
+        
+        s.setSampleRate(SFX_SAMPLE_RATE * ( 1f / pitch ) );
+        
+        s.looping = false;
+        s.trigger();
       }
     }
-  
+    
     public void loopSound(String name) {
       // Don't want loads of annoying loops
-      SoundFile s = getSound(name);
+      Sampler s = getSound(name);
       if (s != null) {
-        if (!s.isPlaying())
-          s.loop();
+        s.looping = true;
+        s.trigger();
       }
     }
     
     public void stopSound(String name) {
-      SoundFile s = getSound(name);
+      Sampler s = getSound(name);
       if (s != null) {
-          s.stop();
+        s.stop();
       }
     }
     
-  
+    
     public void setSoundVolume(String name, float vol) {
-      SoundFile s = getSound(name);
-      if (s != null) s.amp(vol);
+      Sampler s = getSound(name);
+      if (s != null) s.amplitude.setLastValue(vol);
     }
     
-    private float masterVolume = 1.;
-    private float musicVolume = 1.;
-     
     
+     
     public void setMasterVolume(float vol) {
-      masterVolume = vol;
-      //Sound.volume(vol);
+      setMusicVolume(vol);
     }
     
     public void setMusicVolume(float vol) {
-      musicVolume = vol;
+      // Honestly, should prolly multiply this with the music object's current volume instead of making the
+      // master volume the sole user of the volume function, but it's not a problem right now so we can pretty
+      // much ignore it i think.
+      if (streamerMusic != null) streamerMusic.volume(vol);
+      if (streamerMusicFadeTo != null) streamerMusicFadeTo.volume(vol);
     }
-  
-  
-    // Plays background music directly from the hard drive without loading it into memory, and
-    // loops the music when the end of the audio has been reached.
-    // This is useful for playing background music, but shouldn't be used for sound effects
-    // or randomly accessed sounds.
-    // This technically uses an unintended quirk of the Movie library, as passing an audio file
-    // instead of a video file still plays the file streamed from the disk.
-  
+    
     public void streamMusic(final String path) {
-      // If still loading
-      if (loadingMusic()) {
-        reloadMusic = true;
-        reloadMusicPath = path;
-      }
-      
-      // Crash avoidance
-      //if (crashAvoidance)
-      
-      // We don't need to boot up gstreamer in android cus gstreamer doesn't exist in android.
-      if (startupGStreamer && !isAndroid()) {
-        //console.log("startup gstreamer");
-        // Start music and don't play anything (just want it to get past the inital delay of starting gstreamer.
-        musicReady.set(false);
         Thread t1 = new Thread(new Runnable() {
-          public void run() {
-            if (!DISABLE_GSTREAMER) {
-              Movie loadGstreamer = new Movie(app, path);
-              loadGstreamer.play();
-              loadGstreamer.stop();
-            }
-    
-            musicReady.set(true);
-          }
-        }
-        );
-        //t1.setDaemon(true);
-        t1.start();
-        startupGStreamer = false;
-      }
-      // Play as normal
-      else {
-        //console.log("streammusic "+path);
-        //if ((loadingMusic() && !CACHE_MUSIC) == false) {
-          Thread t1 = new Thread(new Runnable() {
-          public void run() {
-            streamerMusic = loadNewMusic(path);
-    
+        public void run() {
+          streamerMusic = loadNewMusic(path);
             if (streamerMusic != null)
               streamerMusic.play();
+              musicReady.set(true);
             }
           }
-          );
-          //t1.setDaemon(true);
-          t1.start();
-        //}
-      }
+        );
+        //t1.setDaemon(true);
+        musicReady.set(false);
+        t1.start();
     }
-  
+    
     private Music loadNewMusic(String path) {
-      
       // Doesn't seem to throw an exception or report an error is the file isn't
       // found so let's do it ourselves.
       if (!file.exists(path)) {
-        console.bugWarn("loadNewMusic: "+path+" doesn't exist!");
-        return null;
+      console.bugWarn("loadNewMusic: "+path+" doesn't exist!");
+      return null;
       }
       
       Music newMusic = null;
-  
-      console.info("loadNewMusic: Starting "+path);
-      try {
-        // Automatically loads cached music if gstreamer has not started yet.
-        newMusic = new Music(path);
-      }
-      catch (Exception e) {
-        console.warn("Error while reading music: "+e.getClass().toString()+", "+e.getMessage());
-      }
-  
-      if (newMusic == null) console.bugWarn("Couldn't read music; null returned");
       
-      updateMusicCache(path);
-  
-      //  We're creating a new sound streamer, not a movie lmao.
+      // If supported by minim, we can begin streaming right away.
+      if (isSupportedMinim(path)) {
+        try {
+          // Calling this loads our music using our music engine of our choice (as of now it's Minim)
+          newMusic = new Music(path);
+        }
+        catch (RuntimeException e) {
+          // At this point here, the Music constructor will have already started playing default music.
+          console.warn("Failed to play "+file.getFilename(path)+". (not converted)");
+        }
+      }
+      else if (file.isAudioFile(path)) {
+        try {
+          if (!cacheExists(path)) {
+            String cachePath = ffmpegConvertToMP3(path);
+            newMusic = new Music(cachePath);
+          }
+          else {
+            newMusic = new Music(tryGetCachePath(path));
+          }
+        }
+        catch (RuntimeException e) {
+          // At this point here, the Music constructor will have already started playing default music.
+          console.warn("Failed to play "+file.getFilename(path)+". (converted)");
+        }
+      }
+      else {
+        console.warn("File "+file.getFilename(path)+" is an unsupported format ("+file.getExt(path)+").");
+        newMusic = new Music(APPPATH+DEFAULT_MUSIC);
+      }
+      
       return newMusic;
     }
-  
+    
+    
     public void stopMusic() {
       if (streamerMusic != null) {
-        // We use pause instead of stop because stop can cause crashes
-        streamerMusic.pause();
-          
+        streamerMusic.close();
         streamerMusic = null;
       }
       if (streamerMusicFadeTo != null) {
-        streamerMusicFadeTo.stop();
+        streamerMusicFadeTo.close();
         streamerMusicFadeTo = null;
       }
     }
     
-    // This is such a bad solution omg.
-    // Rest assured that this will be replaced in due time.
-    public void forceStopMusic() {
-      if (streamerMusic != null) {
-        // We use pause instead of stop because stop can cause crashes
-        streamerMusic.stop();
-          
-        streamerMusic = null;
-      }
-      if (streamerMusicFadeTo != null) {
-        streamerMusicFadeTo.stop();
-        streamerMusicFadeTo = null;
+    public void musicLoadForceWait() {
+      while (!sound.musicReady()) {
+        delay(50);
       }
     }
     
     public void pauseMusic() {
       if (streamerMusic != null) {
-        streamerMusic.pause();
+      streamerMusic.pause();
       }
     }
     
     public void continueMusic() {
       if (streamerMusic != null) {
-        streamerMusic.play();
+      streamerMusic.play();
       }
     }
-  
+    
+    public boolean musicReady() {
+      return musicReady.get();
+    }
+    
     public void streamMusicWithFade(String path) {
-      if (musicReady.get() == false) {
-        reloadMusic = true;
-        reloadMusicPath = path;
-        //updateMusicCache(path);
-      }
-  
-      // Temporary fix
-      if (musicFadeOut < 1.) {
-        if (streamerMusicFadeTo != null) {
-          streamerMusicFadeTo.stop();
-        }
-      }
-  
       // If no music is currently playing, don't bother fading out the music, just
       // start the music as normal.
-      if (streamerMusic == null || isLoading()) {
+      if (streamerMusic == null) {
         streamMusic(path);
         return;
       }
       
-      streamerMusicFadeTo = loadNewMusic(path);
-      if (streamerMusicFadeTo != null) {
-        streamerMusicFadeTo.volume(0.);
-        streamerMusicFadeTo.setReady();
+      // If the previous music is still fading, just stop it.
+      if (streamerMusicFadeTo != null && fadeMode != 0) {
+        streamerMusicFadeTo.close();
       }
-      musicFadeOut = 0.99;
+      
+      
+      Thread t1 = new Thread(new Runnable() {
+        public void run() {
+          streamerMusicFadeTo = loadNewMusic(path);
+          if (streamerMusicFadeTo != null) {
+            streamerMusicFadeTo.fade(0.9f, 1f, 0.5f); // Fade in new music.
+            streamerMusicFadeTo.play();
+            musicReady.set(true);
+          }
+          
+          if (streamerMusic != null) {
+            streamerMusic.fade(1f, 0f, MUSIC_FADE_SPEED);  // Fade out currently playing music
+          }
+          
+          fadeMode = FADE_TO;
+      }});
+      musicReady.set(false);
+      t1.start();
     }
     
     public void fadeAndStopMusic() {
-      //if (musicFadeOut < 1.) {
-      //  if (streamerMusicFadeTo != null) {
-      //    streamerMusicFadeTo.stop();
-      //    streamerMusicFadeTo = null;
-      //  }
-      //  return;
-      //}
-      musicFadeOut = 0.99;
+      if (streamerMusic != null) {
+        streamerMusic.fade(1f, 0f, MUSIC_FADE_SPEED); // Fade out, it will eventually be stopped.
+        fadeMode = FADE_AND_STOP;
+      }
     }
-    
     
     public void syncMusic(float expectedTime) {
       if (streamerMusic != null) {
-        streamerMusic.sync(expectedTime);
+      streamerMusic.sync(expectedTime);
       }
     }
     
     public float getCurrentMusicDuration() {
       if (streamerMusic != null) {
-        return streamerMusic.duration();
+      return streamerMusic.duration();
       }
       return 0.0;
     }
     
+    public boolean musicIsPlaying() {
+      if (streamerMusic != null) {
+      return streamerMusic.isPlaying();
+      }
+      return false;
+    }
     
+    
+    //    FFMPEG stuff.
+    public String ffmpegConvertToMP3(String originalPath) {
+      final String output = saveCacheEntry(originalPath, "mp3", 5555);
+      
+      int BIG_FILE_THRESHOLD = 20*1048576;
+      
+      int fileSize = file.fileSize(originalPath);
+      
+      if (fileSize > BIG_FILE_THRESHOLD) {
+        // Convert big file in seperate thread, with ability to playback file while it's still being written to.
+        Thread t1 = new Thread(new Runnable() {
+          public void run() {
+            ffmpeg("-y", "-i", originalPath, "-c:a", "libmp3lame", "-b:a", "192k", "-write_xing", "0", "-id3v2_version", "0", output);
+          }
+        });
+        t1.start();
+        
+        delay(1000);
+      }
+      else {
+        // Convert smaller file size. Since it's small, we can wait for the relatively short conversion operationl.
+        ffmpeg("-y", "-i", originalPath, output);
+      }
+      
+      
+      return output;
+    }
+    
+    
+    
+    
+    // ********  BEATS AND BOPS.  ********
     public int beat = 0;
     public int step = 0;
     
@@ -3423,14 +3039,14 @@ public class TWEngine {
     
     public float getTime() {
       if (customTime) {
-        return musicTime;
+      return musicTime;
       }
       else {
-        if (streamerMusic != null) {
-          // TODO: getting time is slow for some reason.
-          return streamerMusic.time();
-        }
-        return 0f;
+      if (streamerMusic != null) {
+        // TODO: getting time is slow for some reason.
+        return streamerMusic.time();
+      }
+      return 0f;
       }
     }
     
@@ -3506,14 +3122,14 @@ public class TWEngine {
     private void processBeat() {
       float t = 0f;
       if (customTime) {
-        t = musicTime;
+      t = musicTime;
       }
       else {
-        if (streamerMusic != null) {
-          // TODO: getting time is slow for some reason.
-          t = streamerMusic.time();
-        }
-        musicTime = t;
+      if (streamerMusic != null) {
+        // TODO: getting time is slow for some reason.
+        t = streamerMusic.time();
+      }
+      musicTime = t;
       }
       if (bpm == 0f) return;
       
@@ -3526,105 +3142,126 @@ public class TWEngine {
       step = ((int)stepfloat)%4;
       
       if (!customTime) {
-        
+      
       }
     }
     
-    public boolean musicIsPlaying() {
-      if (streamerMusic != null) {
-        // TODO: getting time is slow for some reason.
-        return streamerMusic.isPlaying();
-      }
-      return false;
+    public boolean ready() {
+      return (minim != null) && (lineOut != null);
     }
-  
+    
+    
+    // Lmao don't care 
+    @SuppressWarnings("deprecation")
+    public void selectAudioDevice(String likeDevice, boolean failGracefully) {
+      
+        Mixer.Info[] mixers = AudioSystem.getMixerInfo();
+        for (int i = 0; i < mixers.length; i++) {
+          if (mixers[i].getName().toLowerCase().contains(likeDevice.toLowerCase())) {
+            minim.setOutputMixer(AudioSystem.getMixer(mixers[i]));
+            return;
+          }
+        }
+        
+        if (failGracefully) {
+          // Quietly fail and attempt to select the default audio device.
+          autoSelectDevice();
+        }
+        else {
+          console.log("Could not select unknown device "+likeDevice+".");
+        }
+    }
+    
+    
+    public void selectAudioDevice(String likeDevice) {
+      selectAudioDevice(likeDevice, true); // True to fail gracefully by default (auto-selects audio device if not found)
+    }
+    
+    
+    private void autoSelectDevice() {
+      if (isWindows()) {
+        selectAudioDevice("Primary Sound Driver", false); // False because failing gracefully potentially means being stuck in an infinite loop.
+      }
+      //else if (isLinux()) {
+        
+      //}
+      else {
+        console.warn("Can't select audio device, don't know which OS-specific audio device we should choose!");
+      }
+    }
+    
+    
+    public String[] getAudioDevices() {
+      if (minim != null) {
+        Mixer.Info[] mixers = AudioSystem.getMixerInfo();
+        String[] deviceNames = new String[mixers.length];
+        for (int i = 0; i < mixers.length; i++) {
+          deviceNames[i] = mixers[i].getName();
+        }
+        return deviceNames;
+      }
+      else {
+        console.bugWarn("getAudioDevices: minim not yet initialised.");
+        return new String[0];
+      }
+    }
+    
+    
+    
+    // ******** ok no more beats and bops. Time for the master function ********
     public void processSound() {
       processBeat();
       
-      // Once gstreamer has loaded up, begin playing the music we actually want to play.
-      if (reloadMusic && !loadingMusic()) {
-        if (CACHE_MUSIC && !isAndroid()) {
-          if (streamerMusic != null) streamerMusic.switchMode();
-          if (streamerMusicFadeTo != null) streamerMusicFadeTo.switchMode();
-          
-        }
-        else {
-          stopMusic();
-          streamMusic(reloadMusicPath);
-        }
-        
-        reloadMusic = false;
+      // Process fade
+      if (fadeMode == 0) {
+        // tiny performance-concerned thing, literally do nothing
       }
-      
-
-      // Fade the music.
-      boolean useNewLibraryVersion = false; // javaPlatform >= 17;
-      
-      if (musicFadeOut < 1.) {
-        if (musicFadeOut > 0.005 && !useNewLibraryVersion) {
-          // Fade the old music out
-          float vol = musicFadeOut *= PApplet.pow(MUSIC_FADE_SPEED, display.getDelta());
-          if (streamerMusic != null) {
-            streamerMusic.playbinSetVolume(vol);
-          }
-
-
-          // Fade the new music in.
-          if (streamerMusicFadeTo != null) {
-            streamerMusicFadeTo.play();
-            streamerMusicFadeTo.volume((1.-vol)*masterVolume*musicVolume);
-          } 
-          
-          
-          //else 
-          //  console.bugWarnOnce("streamMusicFadeTo shouldn't be null here.");
-        } else {
-          if (streamerMusic != null) {
-            streamerMusic.stop();
-            streamerMusic = null;
-          }
-          if (streamerMusicFadeTo != null) streamerMusic = streamerMusicFadeTo;
-          if (useNewLibraryVersion) streamerMusic.play();
-          musicFadeOut = 1.;
+      else if (fadeMode == FADE_TO && streamerMusic != null) {
+        // Fading to. This means:
+        // streamerMusic will go to 0
+        // streamerMusicFadeTo will go to 1
+        // Once streamerMusic is fully silent, switch around streamMusicFadeTo so it becomes the new instance of streamMusic.
+        if (streamerMusic.getVolume() <= 0.001f) {
+          streamerMusic.close();
+          streamerMusic = streamerMusicFadeTo;
+          streamerMusicFadeTo = null;
+          fadeMode = 0;
         }
       }
-
-
+      else if (fadeMode == FADE_AND_STOP && streamerMusic != null) {
+        // Fading to. This means:
+        // streamerMusic will go to 0
+        // We don't care about streamerMusicFadeTo
+        if (streamerMusic.getVolume() <= 0.001f) {
+          streamerMusic.close();
+          streamerMusic = null;
+          fadeMode = 0;
+        }
+      }
 
       if (streamerMusic != null) {
-        // Don't wanna change the volume on cached music
-        if (!loadingMusic())
-          streamerMusic.volume(masterVolume*musicVolume);
-          
-        if (streamerMusic.available() == true) {
-          streamerMusic.read();
-        }
-        float error = 0.1;
-
-        // PERFORMANCE ISSUE: streamMusic.time()
-        
-        // If the music has finished playing, jump to beginning to play again.
-        if (isAndroid()) {
-          
-        }
-        else {
-          if (streamerMusic.time() >= streamerMusic.duration()-error) {
-            streamerMusic.jump(0.);
-            if (!streamerMusic.isPlaying()) {
-              streamerMusic.play();
-            }
-          }
-        }
+        //streamerMusic.volume(masterVolume*musicVolume);
       }
     }
     
+    
+    
+    
+    public void cleanup() {
+      if (streamerMusic != null) {
+        streamerMusic.stop();
+        streamerMusic.close();
+      }
+      if (streamerMusicFadeTo != null) {
+        streamerMusic.stop();
+        streamerMusicFadeTo.close();
+      }
+      minim.stop();
+    }
+    
+    
     // End of the module
   }
-  
-  
-  
-  
-  
   
   
   
@@ -3792,7 +3429,7 @@ public class TWEngine {
       // Cus we can't get any information on anything about our files, we'll need to load a list which contains everything
       // so that exists() works.
       if (isAndroid()) {
-        String[] strings = loadStrings(EVERYTHING_TXT_PATH);
+        String[] strings = loadStrings(EVERYTHING_TXT_PATH());
         for (String path : strings) {
           everything.add(path.trim());
         }
@@ -4194,6 +3831,10 @@ public class TWEngine {
       return (new File(path)).isDirectory();
     }
     
+    public boolean isFile(String path) {
+      return (new File(path)).isFile();
+    }
+    
     // TODO: optimise to be safe and for use with MacOS and Linux.
     public String getPrevDir(String dir) {
       dir = dir.replaceAll("\\\\", "/");
@@ -4381,11 +4022,19 @@ public class TWEngine {
         return false;
     }
     
+    // Timeway's recognised audio files (but not directly supported by the minim library).
     public boolean isAudioFile(String path) {
       String ext = getExt(path);
       if (ext.equals("wav")
         || ext.equals("mp3")
         || ext.equals("flac")
+        
+        // Minim formats
+        || ext.equals("aiff")
+        || ext.equals("au")
+        || ext.equals("snd")
+        
+        || ext.equals("wma")
         || ext.equals("ogg"))
         return true;
       else
@@ -4451,7 +4100,22 @@ public class TWEngine {
       return false;
     }
   
-  
+    public String[] listFiles(String dirpath) {
+      // Verification check
+      if (!isDirectory(dirpath)) {
+        String[] emptyString = new String[1];
+        emptyString[0] = "";
+        console.bugWarn("listFiles: Trying to read a file instead of a directory.");
+        return emptyString;
+      }
+      
+      File[] pocketFolder = (new File(dirpath)).listFiles();
+      String[] paths = new String[pocketFolder.length];
+      for (int i = 0; i < paths.length; i++) {
+        paths[i] = pocketFolder[i].getAbsolutePath().replaceAll("\\\\", "/");
+      }
+      return paths;
+    }
   
     public String typeToIco(FileType type) {
       switch (type) {
@@ -4503,7 +4167,7 @@ public class TWEngine {
         
       if (ext.equals("pdf")) return FileType.FILE_TYPE_PDF;
         
-      if (ext.equals(ENTRY_EXTENSION))
+      if (ext.equals(ENTRY_EXTENSION()))
         return FileType.FILE_TYPE_TIMEWAYENTRY;
         
       if (ext.equals("sketchio"))
@@ -4520,7 +4184,7 @@ public class TWEngine {
         
       if (ext.equals("obj")) return FileType.FILE_TYPE_MODEL;
       
-      if (ext.equals(SHORTCUT_EXTENSION)) return FileType.FILE_TYPE_SHORTCUT;
+      if (ext.equals(SHORTCUT_EXTENSION())) return FileType.FILE_TYPE_SHORTCUT;
   
       return FileType.FILE_TYPE_UNKNOWN;
     }
@@ -4620,7 +4284,7 @@ public class TWEngine {
                 else currentFiles[index].icon = extIcon(currentFiles[index].fileext);
   
                 // Just a piece of code plonked in for the entries part
-                if (currentFiles[index].fileext.equals(ENTRY_EXTENSION)) numTimewayEntries++;
+                if (currentFiles[index].fileext.equals(ENTRY_EXTENSION())) numTimewayEntries++;
                 index++;
               }
             }
@@ -4655,18 +4319,17 @@ public class TWEngine {
     }
     
     public int countFiles(String path) {
-        File folder = new File(path);
-        if (!folder.exists() || !folder.isDirectory())
+        if (!exists(path) || !isDirectory(path))
             return 1;
             
         int count = 0;
-        File[] files = folder.listFiles();
+        String[] files = listFiles(path);
         if (files != null) {
-            for (File file : files) {
-                if (file.isFile()) {
+            for (String file : files) {
+                if (isFile(file)) {
                     count++;
-                } else if (file.isDirectory()) {
-                    count += countFiles(file.getAbsolutePath()); // Recursively count files in subfolders
+                } else if (isDirectory(file)) {
+                    count += countFiles(file); // Recursively count files in subfolders
                 }
             }
         }
@@ -4682,10 +4345,10 @@ public class TWEngine {
       
       String ext = getExt(filePath);
       // Stuff to open with our own app (timeway)
-      if (ext.equals(ENTRY_EXTENSION)) {
+      if (ext.equals(ENTRY_EXTENSION())) {
         twengineRequestEditor(filePath);
       }
-      else if (ext.equals(SKETCHIO_EXTENSION)) {
+      else if (ext.equals(SKETCHIO_EXTENSION())) {
         twengineRequestSketch(filePath);
       }
   
@@ -4699,7 +4362,7 @@ public class TWEngine {
   
     public void open(DisplayableFile file) {
       String path = file.path;
-      if (getExt(path).equals(SKETCHIO_EXTENSION)) {
+      if (getExt(path).equals(SKETCHIO_EXTENSION())) {
         twengineRequestSketch(path);
       }
       else if (file.isDirectory()) {
@@ -4717,7 +4380,7 @@ public class TWEngine {
       
       String ext = getExt(path);
       // Stuff to open with our own app (timeway)
-      if (ext.equals(ENTRY_EXTENSION)) {
+      if (ext.equals(ENTRY_EXTENSION())) {
         twengineRequestReadonlyEditor(path);
       }
       else {
@@ -4997,7 +4660,7 @@ public class TWEngine {
       if (ext.equals("png")) {
         return getPNGUncompressedSize(path);
       }
-      else if (ext.equals(ENTRY_EXTENSION) || ext.equals("pdf")) {
+      else if (ext.equals(ENTRY_EXTENSION()) || ext.equals("pdf")) {
         return 0;
       }
       else if (ext.equals("jpg") || ext.equals("jpeg")) {
@@ -5333,11 +4996,11 @@ public class TWEngine {
     
     public PluginModule() {
       // Load the boilerplate for plugin code.
-      if (file.exists(APPPATH+BOILERPLATE_PATH)) {
+      if (file.exists(APPPATH+BOILERPLATE_PATH())) {
         
       }
       else {
-        console.warn(APPPATH+BOILERPLATE_PATH+" not found! Plugins will not work.");
+        console.warn(APPPATH+BOILERPLATE_PATH()+" not found! Plugins will not work.");
       }
       
       // Get the location of java that is currently running our beloved timeway (we will need it
@@ -5474,8 +5137,8 @@ public class TWEngine {
         }
         // TODO: extended error checking
         catch (Exception e) {
-          System.err.println("passPApplet Exception: "+ e.getClass().getSimpleName());
-          System.err.println(e.getMessage());
+          console.warn("passPApplet Exception: "+ e.getClass().getSimpleName());
+          console.warn(e.getMessage());
         }
       }
       
@@ -5503,12 +5166,12 @@ public class TWEngine {
         // Moved here instead of setup because we want to be able to modify the boilerplate file too without having to restart
         // the program each time.
         
-        console.log(APPPATH+BOILERPLATE_PATH);
+        console.log(APPPATH+BOILERPLATE_PATH());
         
-        console.log(file.exists(APPPATH+BOILERPLATE_PATH));
+        console.log(file.exists(APPPATH+BOILERPLATE_PATH()));
         
-        if (file.exists(APPPATH+BOILERPLATE_PATH)) {
-          String[] txts = app.loadStrings(APPPATH+BOILERPLATE_PATH);
+        if (file.exists(APPPATH+BOILERPLATE_PATH())) {
+          String[] txts = app.loadStrings(APPPATH+BOILERPLATE_PATH());
           boolean secondPart = false;
           for (String s : txts) {
             if (!secondPart && s.trim().equals("[plugin_code]")) {
@@ -5522,7 +5185,7 @@ public class TWEngine {
           }
         }
         else {
-          console.warn(APPPATH+BOILERPLATE_PATH+" not found! Plugins will not work.");
+          console.warn(APPPATH+BOILERPLATE_PATH()+" not found! Plugins will not work.");
         }
         
         
@@ -5786,20 +5449,18 @@ public class TWEngine {
     
     // First, load the essential stuff.
     
-    loadAsset(APPPATH+SOUND_PATH()+"intro.wav");
+    //loadAsset(APPPATH+SOUND_PATH()+"intro.wav");   // Don't need the intro sound.
     loadAsset(APPPATH+IMG_PATH()+"logo.png");
     loadAllAssets(APPPATH+IMG_PATH()+"loadingmorph/");
     // We need to load shaders on the main thread.
     loadAllAssets(APPPATH+SHADER_PATH());
-    // Find out how many images there are in loadingmorph
-    File f = new File(APPPATH+IMG_PATH()+"loadingmorph/");
     
     // Idc
     if (isAndroid()) {
       display.loadingFramesLength = 84;
     }
     else {
-      display.loadingFramesLength = f.listFiles().length;
+      display.loadingFramesLength = file.countFiles(APPPATH+IMG_PATH()+"loadingmorph/");
     }
     loadAsset(APPPATH+DEFAULT_FONT_PATH());
     
@@ -5863,7 +5524,7 @@ public class TWEngine {
     openTouchKeyboard();
   }
 
-  public void displayInputPrompt() {
+  protected void displayInputPrompt() {
     if (inputPromptShown) {
       
       promptInput = input.getTyping(promptInput, false);
@@ -5901,6 +5562,51 @@ public class TWEngine {
       app.textSize(30);
       app.text(input.keyboardMessageDisplay(promptInput), display.WIDTH/2, display.HEIGHT/2);
     }
+  }
+  
+  private void displayCommandPrompt() {
+      // Display the command prompt if shown.
+      app.pushMatrix();
+      app.scale(display.getScale());
+      app.noStroke();
+      
+      float promptWi = 600;
+      float promptHi = 250;
+      
+      // Show help page if /help used.
+      if (showCommandHelpPage) {
+        app.fill(0f, 140f);
+        app.rect(currScreen.WIDTH*0.125f, currScreen.myUpperBarWeight+10f, currScreen.WIDTH*0.75f, promptHi-20f);  // Back
+        app.rect(currScreen.WIDTH*0.125f, currScreen.myUpperBarWeight+10f, currScreen.WIDTH*0.75f, 40f);  // Top bar
+        
+        // Lil x button
+        boolean xclicked = ui.buttonImg("cross_128", currScreen.WIDTH*0.875f-40f, currScreen.myUpperBarWeight+10f, 40f, 40f);
+        
+        // Close help page when clicked
+        if (xclicked) {
+          showCommandHelpPage = false;
+          sound.playSound("select_any");
+        }
+        
+        app.fill(255f);
+        app.textFont(DEFAULT_FONT, 38f);
+        app.textAlign(LEFT, TOP);
+        app.text("Command help", currScreen.WIDTH*0.125f+5f, currScreen.myUpperBarWeight+12f);
+        
+        // Show contents
+        display.clip(currScreen.WIDTH*0.125f, currScreen.myUpperBarWeight+50f, currScreen.WIDTH*0.75f, promptHi-60f);
+        app.textFont(DEFAULT_FONT, 20f);
+        helpPageScroll = input.processScroll(helpPageScroll, 0f, helpPageHeight-promptHi);
+        app.text(helpPageContent, currScreen.WIDTH*0.125f+20f, currScreen.myUpperBarWeight+55f+helpPageScroll, currScreen.WIDTH*0.75f-25f, 99999f);
+        display.noClip();
+      }
+      
+      app.fill(0, 127);
+      app.noStroke();
+      app.rect(display.WIDTH/2-promptWi/2, display.HEIGHT/2-promptHi/2, promptWi, promptHi);
+      displayInputPrompt();
+      app.noFill();
+      app.popMatrix();
   }
 
 
@@ -6040,10 +5746,10 @@ public class TWEngine {
     
     boolean success = false;
     if (enable) {
-      success = file.copy(APPPATH+LOW_MEM_EXE, sketchPath().replaceAll("/", "\\\\")+"/Timeway.exe");
+      success = file.copy(APPPATH+LOW_MEM_EXE(), sketchPath().replaceAll("/", "\\\\")+"/Timeway.exe");
     }
     else {
-      success = file.copy(APPPATH+NORMAL_MEM_EXE, sketchPath().replaceAll("/", "\\\\")+"/Timeway.exe");
+      success = file.copy(APPPATH+NORMAL_MEM_EXE(), sketchPath().replaceAll("/", "\\\\")+"/Timeway.exe");
     }
     
     if (!success) {
@@ -6089,13 +5795,16 @@ public class TWEngine {
   //  }
   //}
 
+  public CmdOutput runExecutableCommand(String... cmd) {
+    return runExecutableCommand(false, cmd);
+  }
 
   
   // Now this thing basically just runs a windows command, not too complicated.
   // If I'm lucky enough, I think this thing should work in linux too even though
   // the cmd system is completely different, because we're essentially just calling
   // some java executables.
-  public CmdOutput runExecutableCommand(String... cmd) {
+  public CmdOutput runExecutableCommand(boolean infiniteTime, String... cmd) {
     //for (String c : cmd) {
     //  print(c + " ");
     //}
@@ -6113,8 +5822,12 @@ public class TWEngine {
       
       
       // This function should prolly run this in a different thread.
+      int timeLimit = settings.getInt("compilation_timeout_milliseconds", 6000);
+      if (infiniteTime) {
+        timeLimit = Integer.MAX_VALUE;
+      }
       
-      boolean timeout = !process.waitFor(settings.getInt("compilation_timeout_milliseconds", 6000), TimeUnit.MILLISECONDS);
+      boolean timeout = !process.waitFor(timeLimit, TimeUnit.MILLISECONDS);
       
       if (timeout) {
         return new CmdOutput(1, "Compilation timeout; this is typically caused by a boilerplate code error.");
@@ -6167,13 +5880,13 @@ public class TWEngine {
   }
   
   private PImage pdftopngnocache(String path) {
-    if (!file.exists(APPPATH+PDFTOPNG_PATH)) {
+    if (!file.exists(APPPATH+PDFTOPNG_PATH())) {
       console.warn("pdftopng missing!");
       return display.errorImg;
     }
     
     String cachepath = generateCachePath("");
-    CmdOutput cmdout = runExecutableCommand(APPPATH+PDFTOPNG_PATH, "-f", "1", "-l", "1", "-r", "48", path, cachepath);
+    CmdOutput cmdout = runExecutableCommand(APPPATH+PDFTOPNG_PATH(), "-f", "1", "-l", "1", "-r", "48", path, cachepath);
     if (!cmdout.success) {
       console.warn("pdftopng error: "+cmdout.exitCode+" "+cmdout.message);
     }
@@ -6194,6 +5907,29 @@ public class TWEngine {
       }
     });
     return img;
+  }
+  
+  // Input
+  public boolean ffmpeg(String... cmd) {
+    if (!file.exists(APPPATH+FFMPEG_PATH())) {
+      console.warn("ffmpeg missing!");
+      return false;
+    }
+    
+    // Make new arguments that use FFMPEG.
+    String[] newArgs = new String[cmd.length+1];
+    newArgs[0] = APPPATH+FFMPEG_PATH();
+    for (int i = 1; i < newArgs.length; i++) {
+      newArgs[i] = cmd[i-1];
+    }
+    
+    CmdOutput cmdout = runExecutableCommand(true, newArgs);
+    if (!cmdout.success) {
+      console.warn("ffmpeg error: "+cmdout.exitCode+" "+cmdout.message);
+      return false;
+    }
+    
+    return true;
   }
   
   
@@ -6466,6 +6202,23 @@ public class TWEngine {
   public boolean commandPromptShown = false;
   public void showCommandPrompt() {
     commandPromptShown = true;
+    
+    // Load help page
+    helpPageContent = loadCommandHelpPage(APPPATH+"engine/other/command_help_page_standard.txt");
+    helpPageContent += loadCommandHelpPage(currScreen.getHelpPagePath());
+    
+    // Copy+pasted code idc
+    int newlineCount = 0;
+    for (int i = 0; i < helpPageContent.length(); i++) {
+        if (helpPageContent.charAt(i) == '\n') {
+            newlineCount++;
+        }
+    }
+    // TODO: Really need our custom text engine here...
+    // We need to know exactly the height of text when using text wrap.
+    helpPageHeight = 32f*newlineCount;
+    helpPageScroll = 0f;
+
 
     // Execute our command when the command is submitted.
     Runnable r = new Runnable() {
@@ -6495,6 +6248,21 @@ public class TWEngine {
     playWhileUnfocused = !playWhileUnfocused;
     if (playWhileUnfocused) console.log("Minimized background music enabled.");
     else console.log("Minimized background music disabled.");
+  }
+  
+  private String loadCommandHelpPage(String path) {
+    // If it doesn't exist, just quietly ignore
+    if (!file.exists(path)) {
+      return "";
+    }
+    
+    // Load the help page
+    String[] contentlist = app.loadStrings(path);
+    String content = "";
+    for (String s : contentlist) {
+      content += s+"\n";
+    }
+    return content;
   }
 
 
@@ -6529,7 +6297,6 @@ public class TWEngine {
       String arg = "";
       if (command.length() > 11) {
         arg = command.substring(11);
-        console.log(arg);
         runFor = int(arg);
       }
 
@@ -6576,7 +6343,7 @@ public class TWEngine {
       playWhileUnfocused = false;
       console.log("Background music (while focused) disabled.");
     }
-    else if (commandEquals(command, "/showfps")) {
+    else if (commandEquals(command, "/fps")) {
       if (display.showFPS()) {
         display.setShowFPS(false);
         console.log("FPS hidden.");
@@ -6617,15 +6384,14 @@ public class TWEngine {
       console.log("Garbage collector called.");
       System.gc();
     }
-    //else if (commandEquals(command, "/testrelative")) {
-    //  String fro = "C:/mydata/notebook/hazy_era/homen/006";
-    //  String to = "C:/mydata/notebook/hazy_era/homen/007";
-    //  String relative = file.getRelativeDir("C:/mydata/notebook/cold_summer/homen/006", to);
+    else if (commandEquals(command, "/help")) {
+      showCommandHelpPage = !showCommandHelpPage;
       
-    //  console.log(fro + ", " + to);
-    //  console.log(relative);
-    //  console.log(file.relativeToAbsolute(fro, relative));
-    //}
+      if (showCommandHelpPage) console.log("Help page shown.");
+      else console.log("Help page hidden.");
+      
+      showCommandPrompt();
+    }
     
     // No commands
     else if (command.length() <= 1) {
@@ -6633,7 +6399,7 @@ public class TWEngine {
     } else if (currScreen.customCommands(command)) {
       // Do nothing, we just don't want it to return "unknown command" for a custom command.
     } else {
-      console.log("Unknown command.");
+      console.log("Unknown command. Use /help for a list of commands.");
       success = false;
     }
     if (success)
@@ -6796,6 +6562,11 @@ public class TWEngine {
     loadAllAssets(APPPATH+IMG_PATH());
     loadAllAssets(APPPATH+FONT_PATH());
     loadAllAssets(APPPATH+SHADER_PATH());
+    
+    while (!sound.ready()) {  // Purposefully delay until the audiomodule is ready to load sounds.
+      delay(1);
+    }
+    
     loadAllAssets(APPPATH+SOUND_PATH());
   }
 
@@ -7049,8 +6820,6 @@ public class TWEngine {
     // Get file name without the extension
     String name = path.substring(path.lastIndexOf("/")+1, path.lastIndexOf("."));
 
-    //println(name);
-
     // We don't need to bother with content that's already been loaded.
     if (loadedContent.contains(name) || name.equals("everything") || name.equals("load_list")) {
       return;
@@ -7073,7 +6842,7 @@ public class TWEngine {
     } else if (ext.equals("frag")) {
       // Don't load anything since .vert also loads corresponding .frag
     } else if (ext.equals("wav") || ext.equals("ogg") || ext.equals("mp3")) {
-      sound.sounds.put(name, new SoundFile(app, path));
+      sound.loadSound(path);
     } else if (ext.equals("ini")) {
       // Just ignore these
     } else {
@@ -7112,13 +6881,11 @@ public class TWEngine {
         if (ext.length() <= 1) {
           // Load all assets in that directory
           loadAllAssets(assets[i]);
-          //println(assets[i]+" is dir");
         }
         // If asset is a file
         else {
           // Load asset
           loadAsset(assets[i]);
-          //println(assets[i]+" is file");
         }
       }
     }
@@ -7173,8 +6940,12 @@ public class TWEngine {
   public int calculateChecksum(PImage image) {
     // To prevent a really bad bug from happening, only actually calculate the checksum if the image is bigger than say,
     // 64 pixels lol.
+    
+    // OK So because this bug happened again, I'm just going to put in a safety measure as a last-resort loop break.
+    int loopLockCounter = 0;
+    
     try {
-      if (image.width > 64 || image.height > 64) {
+      if (image.width > 64 && image.height > 64) {
         int checksum = 0;
         int w = image.width;
         int h = image.height;
@@ -7191,6 +6962,13 @@ public class TWEngine {
   
             // Add the pixel values to the checksum
             checksum += red + green + blue;
+            
+            // Last-resort safety feature.
+            loopLockCounter++;
+            if (loopLockCounter > 10_000_000) {
+              console.bugWarn("calculateChecksum: had to force break out of infinite loop. Wi: "+w+"  Hi: "+h+".");
+              break;
+            }
           }
         }
   
@@ -7304,11 +7082,13 @@ public class TWEngine {
       
 
         if (actualPath.length() > 0) {
-          String lastModified = "[null]";        // Test below automatically fails if there's no file found.
-          if (file.exists(originalPath)) lastModified = file.getLastModified(originalPath);
-      
-          if (cachedItem.getString("lastModified", "").equals(lastModified) || cachedItem.getString("lastModified", "").equals("")) {
-            return actualPath;
+          if (file.exists(actualPath)) {
+            String lastModified = "[null]";        // Test below automatically fails if there's no file found.
+            if (file.exists(originalPath)) lastModified = file.getLastModified(originalPath);
+        
+            if (cachedItem.getString("lastModified", "").equals(lastModified) || cachedItem.getString("lastModified", "").equals("")) {
+              return actualPath;
+            }
           }
         }
     }
@@ -7317,67 +7097,8 @@ public class TWEngine {
   }
   
   
-  // IMPORTANT NOTE: This function does NOT load in a seperate thread, so you should do that yourself
-  // when using this!
-  public SoundFile tryLoadSoundCache(String originalPath, Runnable readOriginalOperation) {
-    openCacheInfo();
-
-    JSONObject cachedItem = cacheInfoJSON.getJSONObject(originalPath);
-    
-    
-    // If the object is null here, then there's no info therefore we cannot
-    // perform the checksum, so continue to load original instead.
-    if (cachedItem != null) {
-      console.info("tryLoadSoundCache: Found cached entry from info file");
-      
-      
-      // First, load the actual sound using the actual file path (the one above is a lie lol)
-      String actualPath = cachedItem.getString("actual", "");
-      
-
-        if (actualPath.length() > 0) {
-          String lastModified = "[null]";        // Test below automatically fails if there's no file found.
-          if (file.exists(originalPath)) lastModified = file.getLastModified(originalPath);
-      
-          // Check if the sound has been modified at all since last time before we load the original.
-          if (cachedItem.getString("lastModified", "").equals(lastModified)) {
-            console.info("tryLoadSoundCache: No modifications");
-            
-            // No checksum tests because checksums are kinda useless anyways!
-            
-            // All checks passed so we can load the cache.
-            console.info("tryLoadSoundCache: loading cached sound");
-            try {
-              // Do NOT let this stay in RAM once we're done with it! (the false argument in this constructor)
-              SoundFile loadedSound = new SoundFile(app, actualPath, false);
-              return loadedSound;
-            }
-            catch (RuntimeException e) {
-              console.info("tryLoadSoundCache: welp, time to load the original!");
-              console.info("tryLoadSoundCache: something went wrong with loading cache (maybe it's corrupted)");
-            }
-            
-            
-            // After this point something happened to the original image (or cache in unusual circumstances)
-            // and must not be used.
-            // We continue to load original and recreate the cache.
-          }
-      }
-      
-      
-    }
-    
-    // We should only reach this point if no cache exists or is corrupted
-    console.info("tryLoadSoundCache: loading original instead");
-    if (readOriginalOperation != null) readOriginalOperation.run();
-    console.info("tryLoadSoundCache: done loading");
-    
-
-    SoundFile returnSound = originalSound;
-    // Set it to null to catch programming errors next time.
-    originalSound = null;
-    return returnSound;
-  }
+  
+  
 
   // Returns image if an image is found, returns null if cache for that image doesn't exist.
   public PImage tryLoadImageCache(String originalPath, Runnable readOriginalOperation) {
@@ -7421,9 +7142,7 @@ public class TWEngine {
               // We continue to load original and recreate the cache.
             }
           }
-          else {
-            console.warn("what");
-          }
+          // This specific point is if the image fails to load.
         }
       }
   
@@ -7491,9 +7210,14 @@ public class TWEngine {
   
   
   public String saveCacheEntry(String originalPath, int size) {
+    return saveCacheEntry(originalPath, file.getExt(originalPath), size);
+  }
+  
+  
+  public String saveCacheEntry(String originalPath, String ext, int size) {
     
     JSONObject properties = new JSONObject();
-    String cachePath = generateCachePath(file.getExt(originalPath));
+    String cachePath = generateCachePath(ext);
     
     
     properties.setString("actual", cachePath);
@@ -7663,16 +7387,10 @@ public class TWEngine {
 
 
   private PImage originalImage = null;
-  private SoundFile originalSound = null;
   public void setOriginalImage(PImage image) {
     if (image == null) console.bugWarn("setOriginalImage: the image you provided is null! Is your runnable load code working??");
     originalImage = image;
   }
-  public void setOriginalSound(SoundFile sound) {
-    if (sound == null) console.bugWarn("setOriginalSound: the sound you provided is null! Is your runnable load code working??");
-    originalSound = sound;
-  }
-  
   
   
   
@@ -7730,7 +7448,8 @@ public class TWEngine {
     
     public int cursorX = 0;
     public String CURSOR_CHAR = "";
-    private char characterFired = 0;
+    private char[] charactersFired = new char[128];
+    private int charactersFiredIndex = 0;
     
     //public String keyboardMessage = "";
     
@@ -7811,10 +7530,11 @@ public class TWEngine {
     public static final char RIGHT_KEY = 17;
     public static final char UP_KEY = 12;
     public static final char DOWN_KEY = 16;
+    public static final char BACKSPACE_KEY = 18;
     
     
     public InputModule() {
-      scrollSensitivity = settings.getFloat("scroll_sensitivity", 20f);
+      scrollSensitivity = settings.getFloat("scroll_sensitivity", 50f);
       CURSOR_CHAR = settings.getString("text_cursor_char", "_");
     }
     
@@ -7984,6 +7704,10 @@ public class TWEngine {
       rawScroll = 0.;
     }
     
+    public void runLateInputManagement() {
+      charactersFiredIndex = 0;
+    }
+    
     
     public void accidentalClickPrevention() {
       accidentalClickPreventionTimer = 2;
@@ -8021,74 +7745,77 @@ public class TWEngine {
       }
       
       if (keyFired) {
-        if (leftDown) { 
-          cursorX--;
-          if (ctrlDown) {
-            boolean traversed = false;
-            while (ctrlTraversable(str)) {
-              cursorX--;
-              traversed = true;
-            }
-            if (traversed) cursorX++;
-          }
-        }
-        else if (rightDown) {
-          cursorX++;
-          if (ctrlDown) {
-            while (ctrlTraversable(str)) {
-              cursorX++;
+        for (int i = 0; i < charactersFiredIndex; i++) {
+          if (charactersFired[i] == LEFT_KEY) { 
+            cursorX--;
+            if (ctrlDown) {
+              boolean traversed = false;
+              while (ctrlTraversable(str)) {
+                cursorX--;
+                traversed = true;
+              }
+              if (traversed) cursorX++;
             }
           }
-        }
-        else if (upDown) { 
-          // Start of current line
-          int startOfCurrLine = str.lastIndexOf('\n', cursorX)+1;
-          int dist = cursorX-startOfCurrLine;
+          else if (charactersFired[i] == RIGHT_KEY) {
+            cursorX++;
+            if (ctrlDown) {
+              while (ctrlTraversable(str)) {
+                cursorX++;
+              }
+            }
+          }
+          else if (charactersFired[i] == UP_KEY) { 
+            // Start of current line
+            int startOfCurrLine = str.lastIndexOf('\n', cursorX)+1;
+            int dist = cursorX-startOfCurrLine;
+            
+            // start of prev line
+            int startOfPrevLine = str.lastIndexOf('\n', startOfCurrLine-2)+1;
+            
+            // Let's say for example you move your cursor like this:
+            //
+            // short
+            // A longer mess|ge hello world
+            // 
+            // short|
+            // A longer message hello world
+            //
+            // As you can see, "short" is not long enough to plonk the cursor into the new position,
+            // so it gets put at the start.
+            if (startOfCurrLine-startOfPrevLine < dist) {
+              cursorX = startOfCurrLine-1;
+            }
+            else {
+              cursorX = startOfPrevLine+dist;
+            }
+          }
+          else if (charactersFired[i] == DOWN_KEY) {
+            // Start of current line
+            int startOfThisLine = str.lastIndexOf('\n', cursorX-1)+1;
+            int startOfNextLine = str.indexOf('\n', cursorX)+1;
+            if (startOfNextLine != 0) {
+              int dist = cursorX-startOfThisLine;
+              cursorX = startOfNextLine+dist;
+            }
+          }
+          else if (charactersFired[i] == BACKSPACE_KEY) {
+            str = backspace(str);
+          }
+          else if (enterDown) {
+            if (includeEnter) {
+              str = insert(str, '\n');
+            }
+          }
+          else if (charactersFired[i] >= 32 && charactersFired[i] != 127) {
+            str = insert(str, charactersFired[i]);
+            charactersFired[i] = 0;
+          }
+          else solidifyBlink = false;
           
-          // start of prev line
-          int startOfPrevLine = str.lastIndexOf('\n', startOfCurrLine-2)+1;
-          
-          // Let's say for example you move your cursor like this:
-          //
-          // short
-          // A longer mess|ge hello world
-          // 
-          // short|
-          // A longer message hello world
-          //
-          // As you can see, "short" is not long enough to plonk the cursor into the new position,
-          // so it gets put at the start.
-          if (startOfCurrLine-startOfPrevLine < dist) {
-            cursorX = startOfCurrLine-1;
-          }
-          else {
-            cursorX = startOfPrevLine+dist;
-          }
         }
-        else if (downDown) { 
-          // Start of current line
-          int startOfThisLine = str.lastIndexOf('\n', cursorX-1)+1;
-          int startOfNextLine = str.indexOf('\n', cursorX)+1;
-          if (startOfNextLine != 0) {
-            int dist = cursorX-startOfThisLine;
-            cursorX = startOfNextLine+dist;
-          }
-        }
-        else if (backspaceDown) {
-          str = backspace(str);
-        }
-        else if (enterDown) {
-          if (includeEnter) {
-            str = insert(str, '\n');
-          }
-        }
-        else if (characterFired >= 32 && characterFired != 127) {
-          str = insert(str, characterFired);
-          characterFired = 0;
-        }
-        else solidifyBlink = false;
-        
         keyFired = false;
+        charactersFiredIndex = 0;
       }
       else {
         solidifyBlink = false;
@@ -8459,7 +8186,7 @@ public class TWEngine {
          localScroll = 0f;
       }
       
-      if (localScroll != 0.0) {
+      if (localScroll > 0.001f || localScroll < -0.001f) {
         power.setAwake();
       }
       else {
@@ -8520,46 +8247,55 @@ public class TWEngine {
           case CONTROL:
             ctrlDown = true;
             lastKeyPressed = CTRL_KEY;
+            charactersFired[charactersFiredIndex++] = CTRL_KEY;
             return;
           case SHIFT:
             shiftDown = true;
             lastKeyPressed = SHIFT_KEY;
+            charactersFired[charactersFiredIndex++] = SHIFT_KEY;
             break;
           case ALT:
             altDown = true;
             lastKeyPressed = ALT_KEY;
+            charactersFired[charactersFiredIndex++] = ALT_KEY;
             return;
           case 19:      // ALT GR  
             altgrDown = true;
             lastKeyPressed = ALTGR_KEY;
+            charactersFired[charactersFiredIndex++] = ALTGR_KEY;
             return;
           case LEFT:
             leftDownCounter = 0;
             leftDown = true;
             keyFired = true;
             lastKeyPressed = LEFT_KEY;
+            charactersFired[charactersFiredIndex++] = LEFT_KEY;
             break;
           case RIGHT:
             rightDownCounter = 0;
             rightDown = true;
             keyFired = true;
             lastKeyPressed = RIGHT_KEY;
+            charactersFired[charactersFiredIndex++] = RIGHT_KEY;
             break;
           case UP:
             upDownCounter = 0;
             upDown = true;
             keyFired = true;
             lastKeyPressed = UP_KEY;
+            charactersFired[charactersFiredIndex++] = UP_KEY;
             break;
           case DOWN:
             downDownCounter = 0;
             downDown = true;
             keyFired = true;
             lastKeyPressed = DOWN_KEY;
+            charactersFired[charactersFiredIndex++] = DOWN_KEY;
             break;
           case BACKSPACE:
             backspaceDown = true;
             keyFired = true;
+            charactersFired[charactersFiredIndex++] = BACKSPACE_KEY;
             break;
           case 77:  // Glitchy key which isn't supposed to do anything.
             
@@ -8567,7 +8303,7 @@ public class TWEngine {
         // 10 for android
       } else if ((kkey == ENTER || kkey == RETURN || int(kkey) == 10) && !ctrlDown) {
         if (this.addNewlineWhenEnterPressed) {
-          characterFired = '\n';
+          charactersFired[charactersFiredIndex++] = '\n';
         }
         enterDown = true;
         keyFired = true;
@@ -8578,7 +8314,7 @@ public class TWEngine {
       //  backspaceDown = true;
       //}
       else if (kkey != 9) {
-        characterFired = kkey;
+        charactersFired[charactersFiredIndex++] = kkey;
         keyFired = true;
       }
       
@@ -8740,6 +8476,10 @@ public class TWEngine {
   private long usedMemValues[] = new long[400];;
   private int usedMemValuesIndex = 0;
   private boolean showMemUsage = false;
+  private boolean showCommandHelpPage = false;
+  private float helpPageScroll = 0f;
+  private String helpPageContent = "";
+  private float helpPageHeight = 0;
   private long[] heapFillRateValues = new long[30];
   private long lastUsedMemSize = 0;
   private long heapFillDisplayKB = 0;
@@ -8862,6 +8602,7 @@ public class TWEngine {
   }
   
   public void shutdown() {
+    sound.cleanup();
     stats.save();
     stats.set("last_closed", (int)(System.currentTimeMillis() / 1000L));
     settings.forceSaveSettings();
@@ -8953,18 +8694,7 @@ public class TWEngine {
 
 
     if (commandPromptShown) {
-      // Display the command prompt if shown.
-      app.pushMatrix();
-      app.scale(display.getScale());
-      noStroke();
-      app.fill(0, 127);
-      app.noStroke();
-      float promptWi = 600;
-      float promptHi = 250;
-      app.rect(display.WIDTH/2-promptWi/2, display.HEIGHT/2-promptHi/2, promptWi, promptHi);
-      displayInputPrompt();
-      app.noFill();
-      app.popMatrix();
+      displayCommandPrompt();
     }
 
     counter += display.getDelta();
@@ -9003,6 +8733,8 @@ public class TWEngine {
     stats.increase("total_frames_timeway", 1);
     
     display.forceDelta(-1f);
+    
+    input.runLateInputManagement();
   }
   
 }
@@ -9193,6 +8925,11 @@ public abstract class Screen {
     return false;
   }
 
+  
+  protected String getHelpPagePath() {
+    return "";
+  }
+
 
 
 
@@ -9211,6 +8948,7 @@ public abstract class Screen {
     if (power.powerMode != PowerMode.MINIMAL) {
       app.pushMatrix();
       //float scl = display.getScale();
+      
       app.translate(screenx, screeny);
       app.scale(display.getScale());
       this.backg();

@@ -11,7 +11,7 @@ public class Startup extends Screen {
         super(engine);
         
         // Kickstart gstreamer by playing default realm music (but also not really playing it)
-        sound.streamMusic(engine.APPPATH+engine.DEFAULT_MUSIC_PATH);
+        sound.streamMusic(engine.APPPATH+engine.DEFAULT_MUSIC_PATH());
         //sound.playSound("intro");
         
         // if stats.json is missing, this means user is starting timeway for the first time.

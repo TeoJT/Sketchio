@@ -1,0 +1,17 @@
+{
+  "h": 128,
+  "vy0": 380,
+  "vx1": 324,
+  "vy2": 508,
+  "vx0": 196,
+  "vy1": 380,
+  "mode": "SINGLE",
+  "vx3": 196,
+  "vx2": 324,
+  "vy3": 508,
+  "w": 128,
+  "name": "autobarminmaxconfigurepane-ok",
+  "x": 196,
+  "y": 380,
+  "locked": false
+}

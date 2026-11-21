@@ -111,6 +111,8 @@ public class Sketchpad extends Screen {
   AutomationTypeSelectPane automationTypeSelectPane = null;
   AutomationNamePane automationNamePane = null;
   Pane renderingPane = null; // For both RenderOptionsPane and RenderingPane
+  Pane autobarConfigPane = null; 
+  
   
   
   private String[] defaultCode = {
@@ -166,31 +168,13 @@ public class Sketchpad extends Screen {
       
     }
     
-    private boolean resizing = false;
-    public boolean display(float yFromBottom) {
-      BOTTOM_Y = HEIGHT-myLowerBarWeight;
-      TOP_Y = BOTTOM_Y-yFromBottom-getHeight();
-      RIGHT_X = WIDTH;
-      
+    protected void colourPickerButton(int x) {
       float y = TOP_Y;
       
-      boolean mouseInPane = (input.mouseX() > 0f && input.mouseX() < RIGHT_X-2 && input.mouseY() > y && input.mouseY() < y+myHeight+LABEL_HEIGHT);
-      
-      app.stroke(200);
-      app.strokeWeight(2f);
-      app.fill(60);
-      app.rect(0f, y, RIGHT_X-2, myHeight+LABEL_HEIGHT);
-      app.line(0f, y+LABEL_HEIGHT, RIGHT_X, y+LABEL_HEIGHT);
-      app.fill(255);
-      app.textAlign(LEFT, TOP);
-      app.textSize(LABEL_HEIGHT-10f);
-      app.text(name == null ? "null" : name, 5, y+5);
-      app.text(nf(getFloatVal(time), 0, 3), RIGHT_X*0.4f, y+5);
-      
-      boolean colorpickerClicked = ui.buttonImg("nothing", RIGHT_X*0.5f, y, LABEL_HEIGHT, LABEL_HEIGHT);
+      boolean colorpickerClicked = ui.buttonImg("nothing", RIGHT_X*0.5f+(LABEL_HEIGHT+10f)*float(x), y, LABEL_HEIGHT, LABEL_HEIGHT);
       app.fill(mycolor);
       app.noStroke();
-      app.rect(RIGHT_X*0.5f+2f, y+2f, LABEL_HEIGHT-4f, LABEL_HEIGHT-4f);
+      app.rect(RIGHT_X*0.5f+(LABEL_HEIGHT+10f)*float(x), y+2f, LABEL_HEIGHT-4f, LABEL_HEIGHT-4f);
       if (colorpickerClicked) {
         Runnable r = new Runnable() {
           public void run() {
@@ -200,11 +184,14 @@ public class Sketchpad extends Screen {
         };
         ui.colorPicker(RIGHT_X*0.5f+LABEL_HEIGHT, y+LABEL_HEIGHT, r);
       }
-      
+    }
+    
+    protected void snappingButton(int x) {
+      float y = TOP_Y;
       // Snapping button
       if (snapping) app.tint(255);
       else app.tint(127);
-      boolean snaptoClicked = ui.buttonImg("snapto_64", RIGHT_X*0.5f+LABEL_HEIGHT+10f, y, LABEL_HEIGHT, LABEL_HEIGHT);
+      boolean snaptoClicked = ui.buttonImg("snapto_64", RIGHT_X*0.5f+(LABEL_HEIGHT+10f)*float(x), y, LABEL_HEIGHT, LABEL_HEIGHT);
       app.noTint();
       if (snaptoClicked) {
         snapping = !snapping;
@@ -212,13 +199,16 @@ public class Sketchpad extends Screen {
         else sound.playSound("select_smaller");
         save();
       }
-      
+    }
+    
+    protected void beatsBarButton(int x) {
+      float y = TOP_Y;
       // Show music bars button
       // It has 3 modes: off, beats, and quarters
       if (quartersVisible) app.tint(255);
       else if (beatsVisible) app.tint(180);
       else app.tint(100);
-      boolean beatsClicked = ui.buttonImg("music", RIGHT_X*0.5f+(LABEL_HEIGHT+10f)*2f, y, LABEL_HEIGHT, LABEL_HEIGHT);
+      boolean beatsClicked = ui.buttonImg("music", RIGHT_X*0.5f+(LABEL_HEIGHT+10f)*float(x), y, LABEL_HEIGHT, LABEL_HEIGHT);
       app.noTint();
       if (beatsClicked) {
         if (quartersVisible) {
@@ -238,6 +228,40 @@ public class Sketchpad extends Screen {
         
         save();
       }
+    }
+    
+    protected void displayButtons() {
+      colourPickerButton(0);
+      snappingButton(1);
+      beatsBarButton(2);
+    }
+    
+    private boolean resizing = false;
+    public boolean display(float yFromBottom) {
+      BOTTOM_Y = HEIGHT-myLowerBarWeight;
+      TOP_Y = BOTTOM_Y-yFromBottom-getHeight();
+      RIGHT_X = WIDTH;
+      
+      float y = TOP_Y;
+      
+      boolean mouseInPane = (input.mouseX() > 0f && input.mouseX() < RIGHT_X-2 && input.mouseY() > y && input.mouseY() < y+myHeight+LABEL_HEIGHT);
+      
+      app.stroke(200);
+      app.strokeWeight(2f);
+      app.fill(40f);
+      app.rect(0f, y, RIGHT_X-2, myHeight+LABEL_HEIGHT);
+      app.line(0f, y+LABEL_HEIGHT, RIGHT_X, y+LABEL_HEIGHT);
+      app.fill(255);
+      app.textAlign(LEFT, TOP);
+      app.textSize(LABEL_HEIGHT-10f);
+      app.text(name == null ? "null" : name, 5, y+5);
+      app.text(nf(getFloatVal(time), 0, 3), RIGHT_X*0.25f, y+5);
+      
+      displayButtons();
+      
+      
+      
+      
       
       
       // Resizer
@@ -256,6 +280,7 @@ public class Sketchpad extends Screen {
       // Cross button
       boolean crossClicked = ui.buttonImg("cross", RIGHT_X-LABEL_HEIGHT-5f, y, LABEL_HEIGHT, LABEL_HEIGHT);
       if (crossClicked) {
+        input.primaryOnce = false;  // Really bad practice, don't care.
         sound.playSound("select_smaller");
         displayAutomationBars.remove(this);
         save();
@@ -266,7 +291,6 @@ public class Sketchpad extends Screen {
       //app.fill(0, 127);
       //app.rect(5, 5, SELECTION_BOX_WIDTH, LABEL_HEIGHT-10f);
       
-      prev_x = 0f;
       TOP_Y += LABEL_HEIGHT;
       
       if (beatsVisible) {
@@ -280,8 +304,12 @@ public class Sketchpad extends Screen {
       return mouseInPane;
     }
     
-    public float getFloatVal(float ttime) {
+    public float getNormalizedFloatVal(float ttime) {
       return engine.noise(ttime*0.1);
+    }
+    
+    public float getFloatVal(float ttime) {
+      return getNormalizedFloatVal(ttime);
     }
     
     public float timeLength() {
@@ -292,68 +320,9 @@ public class Sketchpad extends Screen {
       return time*60f;
     }
     
-    public float getActualX(float pointV) {
-      float normalizedX = pointV/timeLength();
-      float TOTAL_WIDTH = timeLength()*autoBarZoom;
-      float tt = time()/timeLength();
-      float offX = (RIGHT_X/2f)-tt*TOTAL_WIDTH;
-      
-      float x = (normalizedX)*TOTAL_WIDTH;
-      
-      float posToTime_prev = (prev_x/TOTAL_WIDTH)*timeLength();
-      float posToTime = (x/TOTAL_WIDTH)*timeLength();
-      
-      float prev_y = TOP_Y+myHeight*(1f-getFloatVal(posToTime_prev));
-      float y = TOP_Y+myHeight*(1f-getFloatVal(posToTime));
-      
-      float actualPrevX = prev_x+offX;
-      float actualX = x+offX;
-      
-      return actualX;
-    }
     
-    private float prev_x = 0f;
-    protected float plotLine(float normalizedX, boolean showVal) {
-      float TOTAL_WIDTH = timeLength()*autoBarZoom;
-      float tt = (time())/timeLength();
-      float offX = (RIGHT_X/2f)-tt*TOTAL_WIDTH;
-      
-      float x = (normalizedX)*TOTAL_WIDTH;
-      
-      float posToTime_prev = (prev_x/TOTAL_WIDTH)*timeLength();
-      float posToTime = (x/TOTAL_WIDTH)*timeLength();
-      
-      // Honestly, I have no idea what any of this code I wrote does.
-      // All I know is that these two lines I added below are a working bug fix.
-      // Because timeLength and time used to be frames (1 sec = 60), now they're in seconds.
-      // So I guess these two variables were stuck in frames or something.
-      posToTime_prev /= 60f;
-      posToTime /= 60f;
-      
-      float prev_y = TOP_Y+myHeight*(1f-getFloatVal(posToTime_prev));
-      float y = TOP_Y+myHeight*(1f-getFloatVal(posToTime));
-      
-      float actualPrevX = prev_x+offX;
-      float actualX = x+offX;
-      
-      prev_x = x;
-      
-      if ((actualPrevX > RIGHT_X && actualX > RIGHT_X) || (actualPrevX < 0f && actualX < 0f)) {
-        return actualX;
-      }
-      app.line(actualPrevX, prev_y, actualX, y);
-      
-      if (showVal) {
-        app.textSize(10);
-        app.textAlign(CENTER, TOP);
-        app.text(getFloatVal(posToTime), x+offX, y-19f);
-      }
-      
-      return actualX;
-    }
-    
-    protected float plotLine(float normalizedX) {
-      return plotLine(normalizedX, false);
+    public String getAutomationBarType() {
+      return "AutomationBar";
     }
     
     protected void save() {
@@ -422,33 +391,74 @@ public class Sketchpad extends Screen {
       
       float MAX = 1000f;
       for (float i = 0; i < MAX; i++) {
-        plotLine((i)/MAX);
+        //plotLine((i)/MAX);
       }
       app.stroke(255, 127);
       app.line(RIGHT_X/2f, TOP_Y, RIGHT_X/2f, BOTTOM_Y);
     }
   }
   
-  class LerpAutomationBar extends AutomationBar {
-    
-    class Point {
-      public Point(float t, float val) {
-        this.t = t;
-        this.val = val;
-      }
-      
-      float t = 0f;
-      float val = 0f;
-      
-      //public Point addPoint(float t, float val) {
-      //  Point newPoint = new Point(t, val);
-      //  next = newPoint;
-      //  return newPoint;
-      //}
+  
+  
+  
+  private class LinearPoint {
+    public LinearPoint(float t, float val) {
+      this.t = t;
+      this.val = val;
     }
     
+    public void setVal(float val) {
+      this.val = val;
+    }
     
-    ArrayList<Point> points = new ArrayList<Point>();
+    public float getVal() {
+      return val;
+    }
+    
+    public void setT(float t) {
+      this.t = t;
+    }
+    
+    public float getT() {
+      return t;
+    }
+    
+    private float t = 0f;
+    private float val = 0f;
+  }
+  
+  protected class BezierPoint extends LinearPoint {
+    public BezierPoint(float t, float val) {
+      super(t, val);
+    }
+    
+    public BezierPoint(float t, float val, float cx, float cy) {
+      super(t, val);
+      this.cx = cx;
+      this.cy = cy;
+    }
+    
+    @Override
+    public void setVal(float val) {
+      super.setVal(val);
+    }
+    
+    // Control points
+    public float cx = 0.5f;
+    public float cy = 0.5f;
+  }
+  
+    
+  class LerpAutomationBar<P extends LinearPoint> extends AutomationBar {
+    public float maxValue = 1f;
+    public float minValue = 0f;
+    
+    protected final float RECTWIHI = 12f;
+    protected final float HALFWIHI = RECTWIHI/2f;
+    protected final float UNSNAP_THRESHOLD = 10f;
+    protected float VAL_SNAP_THRESHOLD;
+    
+    protected ArrayList<P> points = new ArrayList<P>();
     
     public LerpAutomationBar(JSONObject json) {
       super();
@@ -460,13 +470,21 @@ public class Sketchpad extends Screen {
       save();
     }
     
-    @Override
-    public float getFloatVal(float ttime) {
-      return getFloatVal(ttime, false);
+    {
+      VAL_SNAP_THRESHOLD = settings.getFloat("snapping_threshold", 0.025f);
     }
     
-    public float getVal() {
-      return getFloatVal((time), false);
+    @Override
+    public float getFloatVal(float ttime) {
+      return minValue+getNormalizedFloatVal(ttime)*(maxValue-minValue);
+    }
+    
+    public float getFloatVal() {
+      return minValue+getNormalizedFloatVal(time)*(maxValue-minValue);
+    }
+    
+    public float getNormalizedFloatVal() {
+      return getNormalizedFloatVal((time));
     }
     
     // Simply brings the last point to the end of the animation.
@@ -474,19 +492,48 @@ public class Sketchpad extends Screen {
     public void resizeTime() {
       // Delete all points in shortening timelength.
       // (Except the last point)
-      ArrayList<Point> pointsToDelete = new ArrayList<Point>();
+      ArrayList<P> pointsToDelete = new ArrayList<P>();
       for (int i = 0; i < points.size(); i++) {
-        if (points.get(i).t > timeLength() && i != points.size()-1) {
+        if (points.get(i).getT() > timeLength() && i != points.size()-1) {
           pointsToDelete.add(points.get(i));
         }
       }
-      for (Point p : pointsToDelete) {
+      for (P p : pointsToDelete) {
         points.remove(p);
       }
       
       // Move last point to the new time position
       if (points.size() > 0) {
-        points.get(points.size()-1).t = timeLength();
+        points.get(points.size()-1).setT(timeLength());
+      }
+    }
+    
+    protected int findPointAtTime(float ttime) {
+      ttime *= 60f;
+      // Calc approx
+      int l = points.size();
+      int index = min((int)((ttime/timeLength())*((float)l)), l-1);
+      
+      if (ttime >= timeLength()-0.0002) {
+        return points.size()-1;
+      }
+      
+      try {
+        int count = 0;
+        while (index > 0 && points.get(index).getT() > ttime) {
+          count++;
+          index--;
+        }
+        while (index < l-2 && points.get(index+1).getT() < ttime) {
+          count++;
+          index++;
+        }
+        
+        return index;
+      }
+      catch (IndexOutOfBoundsException e) {
+        console.warn("EXCEPTION");
+        return -1;
       }
     }
     
@@ -494,39 +541,24 @@ public class Sketchpad extends Screen {
     // How to find the index with an arbritrary float value?
     // Do it the lazy way cus I can't be bothered with a big algorithm.
     // Select an approximate point and then backtrace until we find a point between our float val.
-    public float getFloatVal(float ttime, boolean countiterations) {
-      ttime *= 60f;
-      // Calc approx
-      int l = points.size();
-      int index = min((int)((ttime/timeLength())*((float)l)), l-1);
-      
-      if (ttime >= timeLength()-0.0002) {
-        return points.get(l-1).val;
+    public float getNormalizedFloatVal(float ttime) {
+      if (ttime*60f >= timeLength()-0.0002) {
+        return points.get(points.size()-1).getVal();
       }
       
+      int index = findPointAtTime(ttime);
+      
+      if (index == -1) return 0f;
+      
       try {
-        int count = 0;
-        while (index > 0 && points.get(index).t > ttime) {
-          count++;
-          index--;
-        }
-        while (index < l-2 && points.get(index+1).t < ttime) {
-          count++;
-          index++;
-        }
-        Point lowerPoint = points.get(index);
-        Point higherPoint = points.get(index+1);
+        P lowerPoint = points.get(index);
+        P higherPoint = points.get(index+1);
         
-        float timerange = higherPoint.t-lowerPoint.t;
-        float t = ttime-lowerPoint.t;
+        float timerange = higherPoint.getT()-lowerPoint.getT();
+        float t = ttime*60f-lowerPoint.getT();
         float percentage = t/timerange;
         
-        if (countiterations) {
-          console.log(count);
-        }
-        
-        
-        return PApplet.lerp(lowerPoint.val, higherPoint.val, percentage);
+        return PApplet.lerp(lowerPoint.getVal(), higherPoint.getVal(), percentage);
       }
       catch (IndexOutOfBoundsException e) {
         //console.warn("EXCEPTION");
@@ -535,8 +567,101 @@ public class Sketchpad extends Screen {
     }
     
     
+    public float getActualX(float pointV) {
+      float normalizedX = pointV/timeLength();
+      float TOTAL_WIDTH = timeLength()*autoBarZoom;
+      float tt = time()/timeLength();
+      float offX = (RIGHT_X/2f)-tt*TOTAL_WIDTH;
+      
+      float x = (normalizedX)*TOTAL_WIDTH;
+      
+      float posToTime_prev = (prev_x/TOTAL_WIDTH)*timeLength();
+      float posToTime = (x/TOTAL_WIDTH)*timeLength();
+      
+      float prev_y = TOP_Y+myHeight*(1f-getNormalizedFloatVal(posToTime_prev));
+      float y = TOP_Y+myHeight*(1f-getNormalizedFloatVal(posToTime));
+      
+      float actualPrevX = prev_x+offX;
+      float actualX = x+offX;
+      
+      return actualX;
+    }
     
-    private boolean lineRect(float x1, float y1, float x2, float y2, float rx, float ry, float rw, float rh) {
+    
+    protected float prev_x = 0f;
+    protected float plotLine(int i, boolean showVal) {
+      LinearPoint point = points.get(i);
+      float normalizedX = point.getT()/timeLength();
+      float TOTAL_WIDTH = timeLength()*autoBarZoom;
+      float tt = (time())/timeLength();
+      float offX = (RIGHT_X/2f)-tt*TOTAL_WIDTH;
+      
+      float x = (normalizedX)*TOTAL_WIDTH;
+      
+      float posToTime_prev = (prev_x/TOTAL_WIDTH)*timeLength();
+      float posToTime = (x/TOTAL_WIDTH)*timeLength();
+      
+      // Honestly, I have no idea what any of this code I wrote does.
+      // All I know is that these two lines I added below are a working bug fix.
+      // Because timeLength and time used to be frames (1 sec = 60), now they're in seconds.
+      // So I guess these two variables were stuck in frames or something.
+      posToTime_prev /= 60f;
+      posToTime /= 60f;
+      
+      float prev_y = TOP_Y+myHeight*(1f-getNormalizedFloatVal(posToTime_prev));
+      float y = TOP_Y+myHeight*(1f-getNormalizedFloatVal(posToTime));
+      
+      float actualPrevX = prev_x+offX;
+      float actualX = x+offX;
+      
+      prev_x = x;
+      
+      if ((actualPrevX > RIGHT_X && actualX > RIGHT_X) || (actualPrevX < 0f && actualX < 0f)) {
+        return actualX;
+      }
+      app.line(actualPrevX, prev_y, actualX, y);
+      
+      if (showVal) {
+        app.fill(255);
+        app.textSize(10);
+        app.textAlign(CENTER, TOP);
+        app.text(getFloatVal(posToTime), x+offX, y-19f);
+      }
+      
+      return actualX;
+    }
+    
+    protected float plotLine(int i) {
+      return plotLine(i, false);
+    }
+    
+    
+    protected void minMaxButton(int x) {
+      float y = TOP_Y;
+      // Set min/max button
+      boolean minMaxButtonClicked = ui.buttonImg("minmax_128", RIGHT_X*0.5f+(LABEL_HEIGHT+10f)*float(x), y, LABEL_HEIGHT, LABEL_HEIGHT);
+      if (minMaxButtonClicked) {
+        removePane(autobarConfigPane);
+        autobarConfigPane = new AutoBarMinMaxConfigurePane(this);
+        input.primaryDown = false; // Bad habit
+        newPane(autobarConfigPane);
+        sound.playSound("select_any");
+        save();
+      }
+    }
+    
+    @Override
+    protected void displayButtons() {
+      minMaxButton(0);
+      colourPickerButton(1);
+      snappingButton(2);
+      beatsBarButton(3);
+    }
+    
+    
+    
+    
+    protected boolean lineRect(float x1, float y1, float x2, float y2, float rx, float ry, float rw, float rh) {
   
       // check if the line has hit any of the rectangle's sides
       // uses the Line/Line function below
@@ -555,7 +680,7 @@ public class Sketchpad extends Screen {
     
     
     // LINE/LINE
-    private boolean lineLine(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4) {
+    protected boolean lineLine(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4) {
     
       // calculate the direction of the lines
       float uA = ((x4-x3)*(y1-y3) - (y4-y3)*(x1-x3)) / ((y4-y3)*(x2-x1) - (x4-x3)*(y2-y1));
@@ -572,6 +697,10 @@ public class Sketchpad extends Screen {
     
     AtomicBoolean saving = new AtomicBoolean(false);
     
+    public String getAutomationBarType() {
+      return "LerpAutomationBar";
+    }
+    
     @Override
     public void save() {
       if (saving.get()) {
@@ -581,27 +710,19 @@ public class Sketchpad extends Screen {
         return;
       }
       
-      JSONArray jsonarr = new JSONArray();
       JSONObject barjson = new JSONObject();
       
-      for (int i = 0; i < points.size(); i++) {
-        Point p = points.get(i);
-        JSONObject jsonpoint = new JSONObject();
-        jsonpoint.setFloat("val", p.val);
-        jsonpoint.setFloat("t", p.t);
-        jsonarr.setJSONObject(i, jsonpoint);
-      }
-      
       barjson.setString("name", name);
-      barjson.setString("type", "LerpAutomationBar");
+      barjson.setString("type", getAutomationBarType());
       barjson.setFloat("height", myHeight);
       barjson.setInt("color", mycolor);
       barjson.setBoolean("snapping", snapping);
       barjson.setBoolean("beats_visible", beatsVisible);
       barjson.setBoolean("quarters_visible", quartersVisible);
       barjson.setBoolean("in_view", displayAutomationBars.contains(this));
-      barjson.setJSONArray("data", jsonarr);
-      
+      barjson.setJSONArray("data", savePoints());
+      barjson.setFloat("min_value", minValue);
+      barjson.setFloat("max_value", maxValue);
       
       Thread t = new Thread(new Runnable() {
         public void run() {
@@ -623,6 +744,8 @@ public class Sketchpad extends Screen {
       this.beatsVisible = json.getBoolean("beats_visible", false);
       this.quartersVisible = json.getBoolean("quarters_visible", false);
       this.myHeight = json.getFloat("height", 100f);
+      this.minValue = json.getFloat("min_value", 0f);
+      this.maxValue = json.getFloat("max_value", 1f);
       if (json.getBoolean("in_view", false)) {
         displayAutomationBars.add(this);
       }
@@ -636,10 +759,34 @@ public class Sketchpad extends Screen {
       for (int i = 0; i < l; i++) {
         JSONObject obj = jsonarr.getJSONObject(i);
         if (obj != null) {
-          points.add(new Point(obj.getFloat("t"), obj.getFloat("val")));
+          points.add(loadPoint(obj));
         }
       }
     }
+    
+    protected P loadPoint(JSONObject obj) {
+      return (P) new LinearPoint(obj.getFloat("t"), obj.getFloat("val"));
+    }
+    
+    protected JSONArray savePoints() {
+      JSONArray jsonarr = new JSONArray();
+      for (int i = 0; i < points.size(); i++) {
+        JSONObject jsonpoint = new JSONObject();
+        P p = points.get(i);
+        
+        jsonpoint.setFloat("val", p.getVal());
+        jsonpoint.setFloat("t", p.getT());
+        jsonarr.setJSONObject(i, jsonpoint);
+      }
+      
+      return jsonarr;
+    }
+    
+    protected LinearPoint createPoint(float t, float val) {
+      return new LinearPoint(t, val);
+    }
+    
+    
     
     // Can't be bothered commenting so long story short, this is what happened previously (bad):
     // - We move our mouse int to the point
@@ -648,22 +795,149 @@ public class Sketchpad extends Screen {
     // - Point becomes deselected as our mouse is outside of the clicking bounds of the point cus we moved it too fast
     // - We rage
     // solution: good ol' keeping track of shiz.
-    private int draggingIndex = -1;
-    private int hoverLineIndex = -1;
-    private boolean unsnapDragX = false;
-    private boolean unsnapDragY = false;
+    protected int draggingIndex = -1;
+    protected int hoverLineIndex = -1;
+    protected boolean unsnapDragX = false;
+    protected boolean unsnapDragY = false;
+    
+    // Variables that are meant to be local but are instead global cus we're doing this across several functions.
+    private int pointIndexForDeletion = -1;
+    private int createPointAtIndex = -1;
+    private float prevActualX = 0f, prevActualY = 0f;
+    
+    
+    protected void runStandardPointBehavior(int i, float actualX, float actualY) {
+      LinearPoint point = points.get(i);
+      
+      float lineSelectorX = input.mouseX()-RECTWIHI;
+      float lineSelectorY = input.mouseY()-RECTWIHI;
+      
+      // Hovering over the square point (makes it white)
+      if (input.mouseX() > actualX && input.mouseX() < actualX+RECTWIHI && input.mouseY() > actualY && input.mouseY() < actualY+RECTWIHI && !playing) {
+        app.fill(255);
+        hoverLineIndex = -1;
+        
+        // Clicking and holding to begin dragging that square.
+        if (input.primaryOnce) {
+          draggingIndex = i;
+          unsnapDragX = false;
+          unsnapDragY = false;
+        }
+        
+        // Delete the point
+        if (input.secondaryOnce) {
+          pointIndexForDeletion = i;
+        }
+      }
+      
+      // hovering over the line with the mouse (uses lineRect collisison detection)
+      else if (lineRect(actualX, actualY, prevActualX, prevActualY, lineSelectorX, lineSelectorY, RECTWIHI, RECTWIHI) && !playing) {
+        hoverLineIndex = i;
+        app.fill(mycolor);
+        
+        // Create point when right-clicked (of course, needs to be a blank area, we cannot access this part of the code if we're already hovering over an existing square)
+        if (input.secondaryOnce) {
+          createPointAtIndex = i;
+        }
+      }
+      else {
+        // Normal fill
+        app.fill(mycolor);
+      }
+      
+      // Currently dragging point
+      if (draggingIndex == i) {
+        app.fill(255);
+        // Update point to new position.
+        
+          // Convert raw mouse x/y to the 0.0 - 1.0 value that the points use.
+          float vv = min(max(1f-(input.mouseY()-TOP_Y)/myHeight, 0f), 1f);
+          
+          
+          // Snapping logic for all on-screen visible points.
+          point.setVal(vv);
+          if (snapping) {
+            // Point behind
+            app.strokeWeight(1f);
+            app.stroke(255, 127);
+            
+            // This loop looks at all prev and next points that are visible on-screen and snaps the current dragging point to one of these points
+            for (int j = 0; j < points.size(); j++) {
+              float jactualX = getActualX(points.get(j).getT());
+              if (j != i && jactualX > 0f && jactualX < WIDTH) {
+                float jval = points.get(j).getVal();
+                if (vv < jval+VAL_SNAP_THRESHOLD && vv > jval-VAL_SNAP_THRESHOLD) {
+                  point.setVal(jval);
+                  app.line(0, actualY+HALFWIHI, RIGHT_X, actualY+HALFWIHI);
+                  break;
+                }
+              }
+            }
+          }
+        
+        // X pos
+        // No dragging for start and end points of the entire line.
+        if (i != 0 && i != points.size()-1) {
+          if (!unsnapDragX) {
+            if (input.mouseX() > actualX + UNSNAP_THRESHOLD*2f || input.mouseX() < actualX - UNSNAP_THRESHOLD) {
+              unsnapDragX = true;
+              
+              point.t = screenXToTime(input.mouseX());
+            }
+          }
+          else {
+              // Limit dragging x pos to next and prev point's position.
+              float MICRO_OFFSET = 0.025;
+              float minx = 0f;
+              float maxx = timeLength();
+              
+              float nextT = timeLength();
+              float prevT = -1;
+              
+              if (i-1 >= 0) {
+                minx = points.get(i-1).getT()+MICRO_OFFSET;
+                prevT = points.get(i-1).getT();
+              }
+              if (i+1 < points.size()) {
+                maxx = points.get(i+1).getT()-MICRO_OFFSET;
+                nextT = points.get(i+1).getT();
+              }
+              
+              // Update the point's x pos
+              float newPointXPos = screenXToTime(input.mouseX());
+              
+              // Snap to the beats on the bars
+              if (snapping && beatsVisible && closestBeatSnap > 0f
+                && newPointXPos > prevT
+                && newPointXPos < nextT
+              ) {
+                point.t = closestBeatSnap;
+              }
+              else {
+                point.t = min(max(newPointXPos, minx), maxx);
+              }
+          }
+        }
+        
+      }
+    }
+    
+    
+    protected void runDataElement(int i, float actualX, float actualY) {
+      runStandardPointBehavior(i, actualX, actualY);
+      
+      app.noStroke();
+      app.rect(actualX, actualY, RECTWIHI, RECTWIHI);
+    }
+    
     
     protected void renderData() {
+      prev_x = 0f;
       app.strokeWeight(2f);
       app.textSize(10);
       app.textAlign(CENTER, TOP);
       
-      final float RECTWIHI = 12f;
-      final float HALFWIHI = RECTWIHI/2f;
-      final float UNSNAP_THRESHOLD = 20f;
-      final float VAL_SNAP_THRESHOLD = settings.getFloat("snapping_threshold", 0.025f);
       
-    
       if (!input.primaryDown && draggingIndex != -1) {
         draggingIndex = -1;
         save();
@@ -671,20 +945,18 @@ public class Sketchpad extends Screen {
       
       // Must have at least 2 points
       if (points.size() == 0) {
-        points.add(new Point(0f, 0.5f));
-        points.add(new Point(timeLength(), 0.5f));
+        points.add((P) createPoint(0f, 0.5f));
+        points.add((P) createPoint(timeLength(), 0.5f));
       }
       
-      float lineSelectorX = input.mouseX()-RECTWIHI;
-      float lineSelectorY = input.mouseY()-RECTWIHI;
       
-      int pointIndexForDeletion = -1;
-      int createPointAtIndex = -1;
+      pointIndexForDeletion = -1;
+      createPointAtIndex = -1;
       
       int l = points.size();
-      float prevActualX = 0f, prevActualY = 0f;
+      prevActualX = 0f;
+      prevActualY = 0f;
       for (int i = 0; i < l; i++) {
-        app.fill(255);
         app.strokeWeight(2f);
         
         // Hovering over line makes it white
@@ -695,163 +967,19 @@ public class Sketchpad extends Screen {
         else {
           app.stroke(mycolor);
         }
+        app.noFill();
         
         // Get point
-        Point point = points.get(i);
+        LinearPoint point = points.get(i);
         
         // Now render said line from prev to current.
-        float x = plotLine(point.t/timeLength(), true);
+        float x = plotLine(i, true);
         
         // Physical x/y position of the point to render on the screen.
         float actualX = x-HALFWIHI;
-        float actualY = TOP_Y+(1f-point.val)*myHeight-HALFWIHI;
+        float actualY = TOP_Y+(1f-point.getVal())*myHeight-HALFWIHI;
         
-        //if (actualX > RIGHT_X+200f || actualX < 0f) {
-        //  continue;
-        //}
-        
-        // Hovering over the square point (makes it white)
-        if (input.mouseX() > actualX && input.mouseX() < actualX+RECTWIHI && input.mouseY() > actualY && input.mouseY() < actualY+RECTWIHI && !playing) {
-          app.fill(255);
-          hoverLineIndex = -1;
-          
-          // Clicking and holding to begin dragging that square.
-          if (input.primaryOnce) {
-            draggingIndex = i;
-            unsnapDragX = false;
-            unsnapDragY = false;
-          }
-          
-          // Delete the point
-          if (input.secondaryOnce) {
-            pointIndexForDeletion = i;
-          }
-        }
-        
-        // Overing over the line with the mouse (uses lineRect collisison detection)
-        else if (lineRect(actualX, actualY, prevActualX, prevActualY, lineSelectorX, lineSelectorY, RECTWIHI, RECTWIHI) && !playing) {
-          hoverLineIndex = i;
-          app.fill(mycolor);
-          
-          // Create point when right-clicked (of course, needs to be a blank area, we cannot access this part of the code if we're already hovering over an existing square)
-          if (input.secondaryOnce) {
-            createPointAtIndex = i;
-          }
-        }
-        else {
-          // Normal fill
-          app.fill(mycolor);
-        }
-        
-        // Currently dragging point
-        if (draggingIndex == i) {
-          app.fill(255);
-          // Update point to new position.
-          
-          // Unsnapping mechanism so that we can adjust one axis without affecting the other.
-          // Both for x/y
-          // No unsnapping for Y
-          //if (!unsnapDragY) {
-          //  if (input.mouseY() > actualY + UNSNAP_THRESHOLD || input.mouseY() < actualY - UNSNAP_THRESHOLD) {
-          //    unsnapDragY = true;
-          //    point.val = min(max(1f-(input.mouseY()-TOP_Y)/myHeight, 0f), 1f);
-          //  }
-          //}
-          //else {
-            
-            // Convert raw mouse x/y to the 0.0 - 1.0 value that the points use.
-            float vv = min(max(1f-(input.mouseY()-TOP_Y)/myHeight, 0f), 1f);
-            
-            // get prev and next vals.
-            // TODO: delete
-            //float nextval = timeLength;
-            //float prevval = -1;
-            //if (i-1 >= 0) {
-            //  prevval = points.get(i-1).val;
-            //}
-            //if (i+1 < points.size()) {
-            //  nextval = points.get(i+1).val;
-            //}
-            
-            // Snapping logic for all on-screen visible points.
-            point.val = vv;
-            if (snapping) {
-              // Point behind
-              app.strokeWeight(1f);
-              app.stroke(255, 127);
-              
-              // This loop looks at all prev and next points that are visible on-screen and snaps the current dragging point to one of these points
-              for (int j = 0; j < points.size(); j++) {
-                float jactualX = getActualX(points.get(j).t);
-                if (j != i && jactualX > 0f && jactualX < WIDTH) {
-                  float jval = points.get(j).val;
-                  if (vv < jval+VAL_SNAP_THRESHOLD && vv > jval-VAL_SNAP_THRESHOLD) {
-                    point.val = jval;
-                    app.line(0, actualY+HALFWIHI, RIGHT_X, actualY+HALFWIHI);
-                    break;
-                  }
-                }
-              }
-              
-              // Point infront
-              //if (i+1 < points.size()) {
-              //  if (vv < nextval+VAL_SNAP_THRESHOLD && vv > nextval-VAL_SNAP_THRESHOLD) {
-              //    point.val = nextval;
-              //    app.line(0, actualY+HALFWIHI, RIGHT_X, actualY+HALFWIHI);
-              //  }
-              //}
-            }
-          //}
-          
-          // X pos
-          // No dragging for start and end points of the entire line.
-          if (i != 0 && i != points.size()-1) {
-            if (!unsnapDragX) {
-              if (input.mouseX() > actualX + UNSNAP_THRESHOLD || input.mouseX() < actualX - UNSNAP_THRESHOLD) {
-                unsnapDragX = true;
-                
-                point.t = screenXToTime(input.mouseX());
-              }
-            }
-            else {
-                // Limit dragging x pos to next and prev point's position.
-                float MICRO_OFFSET = 0.025;
-                float minx = 0f;
-                float maxx = timeLength();
-                
-                float nextT = timeLength();
-                float prevT = -1;
-                
-                if (i-1 >= 0) {
-                  minx = points.get(i-1).t+MICRO_OFFSET;
-                  prevT = points.get(i-1).t;
-                }
-                if (i+1 < points.size()) {
-                  maxx = points.get(i+1).t-MICRO_OFFSET;
-                  nextT = points.get(i+1).t;
-                }
-                
-                // Update the point's x pos
-                float newPointXPos = screenXToTime(input.mouseX());
-                
-                // Snap to the beats on the bars
-                if (snapping && beatsVisible && closestBeatSnap > 0f
-                  && newPointXPos > prevT
-                  && newPointXPos < nextT
-                ) {
-                  point.t = closestBeatSnap;
-                }
-                else {
-                  point.t = min(max(newPointXPos, minx), maxx);
-                }
-            }
-          }
-          
-        }
-        
-        
-        app.noStroke();
-        app.rect(actualX, actualY, RECTWIHI, RECTWIHI);
+        runDataElement(i, actualX, actualY);
         
         prevActualX = actualX;
         prevActualY = actualY;
@@ -864,7 +992,7 @@ public class Sketchpad extends Screen {
         save();
       }
       else if (createPointAtIndex != -1) {
-        points.add(createPointAtIndex, new Point(screenXToTime(input.mouseX()), min(max(1f-(input.mouseY()-TOP_Y)/myHeight, 0f), 1f)));
+        points.add(createPointAtIndex, (P) createPoint(screenXToTime(input.mouseX()), min(max(1f-(input.mouseY()-TOP_Y)/myHeight, 0f), 1f)));
         createPointAtIndex = -1;
         save();
       }
@@ -872,13 +1000,332 @@ public class Sketchpad extends Screen {
       // For performance testing
       //getFloatVal(time, true);
       
-      
       app.stroke(255, 127);
       app.line(RIGHT_X/2f, TOP_Y, RIGHT_X/2f, BOTTOM_Y);
-      
     }
   }
   
+  
+  
+  
+  private class BezierAutomationBar<P extends BezierPoint> extends LerpAutomationBar {
+    protected int draggingControlIndex = -1;
+    
+    public BezierAutomationBar(JSONObject json) {
+      super(json);
+    }
+    
+    public BezierAutomationBar(String name) {
+      super(name);
+    }
+    
+    @Override
+    public String getAutomationBarType() {
+      return "BezierAutomationBar";
+    }
+    
+    @Override
+    protected P loadPoint(JSONObject obj) {
+      return (P) new BezierPoint(
+      obj.getFloat("t"), 
+      obj.getFloat("val"),
+      obj.getFloat("cx"),
+      obj.getFloat("cy")
+      );
+    }
+    
+    @Override
+    protected JSONArray savePoints() {
+      JSONArray jsonarr = new JSONArray();
+      for (int i = 0; i < points.size(); i++) {
+        JSONObject jsonpoint = new JSONObject();
+        ArrayList<P> pp = points;
+        P p = pp.get(i);
+        
+        jsonpoint.setFloat("val", p.getVal());
+        jsonpoint.setFloat("t", p.getT());
+        jsonpoint.setFloat("cx", p.cx);
+        jsonpoint.setFloat("cy", p.cy);
+        jsonarr.setJSONObject(i, jsonpoint);
+      }
+      
+      return jsonarr;
+    }
+    
+    private BezierPoint dummyLastBPoint = null;
+    
+    @Override
+    protected float plotLine(int i, boolean showVal) {
+      if (i == 0) return 0f;
+      
+      int l = ((ArrayList<P>)points).size();
+      
+      BezierPoint bpoint = ((ArrayList<P>)points).get(i);
+      float normalizedX = bpoint.getT()/timeLength();
+      float TOTAL_WIDTH = timeLength()*autoBarZoom;
+      float tt = (time())/timeLength();
+      float offX = (RIGHT_X/2f)-tt*TOTAL_WIDTH;
+      
+      float x = (normalizedX)*TOTAL_WIDTH;
+      
+      float posToTime_prev = (prev_x/TOTAL_WIDTH)*timeLength();
+      
+      posToTime_prev /= 60f;
+      
+      float prev_y = TOP_Y+myHeight*(1f-super.getNormalizedFloatVal(posToTime_prev));
+      float y = TOP_Y+myHeight*(1f-bpoint.getVal());
+      
+      float actualPrevX = prev_x+offX;
+      float actualX = x+offX;
+      
+      prev_x = x;
+      
+      // Messy code to get the next x when required
+      //////////////////////////////////////////////////////////////
+      BezierPoint nextbpoint;
+      // TODO: use commented code instead
+      //if (i+1 < ((ArrayList<P>)points).size()) {
+      //  BezierPoint bpointNext = ((ArrayList<P>)points).get(i+1);
+      //}
+      
+      if (i+1 < l) {
+        nextbpoint = ((ArrayList<P>)points).get(i+1);
+      }
+      else {
+        if (dummyLastBPoint == null || dummyLastBPoint.getT() < timeLength()+40f) {
+          dummyLastBPoint = new BezierPoint(timeLength()+50f, 0.5f);
+        }
+        nextbpoint = dummyLastBPoint;
+      }
+      
+      float offNextX = (RIGHT_X/2f)-tt*TOTAL_WIDTH;
+      float normalizedNextX = nextbpoint.getT()/timeLength();
+      float nextx = (normalizedNextX)*TOTAL_WIDTH;
+      float actualNextX = nextx+offNextX;
+      
+      // Line out of range, skip rendering of line
+      if ((actualPrevX > RIGHT_X && actualX > RIGHT_X) || (actualX < 0f && actualNextX < 0f)) {
+        return actualX;
+      }
+      
+      float nexty = TOP_Y+myHeight*(1f-nextbpoint.getVal());
+      ////////////////////////////////////////////////////////////////
+      
+      // To convert from 0.0 - 1.0 cx values to offset from point:
+      float dist = actualNextX-actualX;
+      float cxpos = dist * bpoint.cx;
+      float cypos = myHeight*(bpoint.cy);
+        
+        
+      // SYMMETRIC INVISIBLE ANCHOR
+      
+      // There's that invisible anchor line which is controlled by the next point.
+      // This takes the next point and calculates the symmetric invisible anchor.
+      
+      float distNext = 100f;
+      if (i+2 < l) {
+        BezierPoint nextNextbpoint = ((ArrayList<P>)points).get(i+2);
+        
+        float offNextNextX = (RIGHT_X/2f)-tt*TOTAL_WIDTH;
+        float normalizedNextNextX = nextNextbpoint.getT()/timeLength();
+        float nextNextx = (normalizedNextNextX)*TOTAL_WIDTH;
+        float actualNextNextX = nextNextx+offNextNextX;
+        
+        distNext = actualNextNextX-actualNextX;
+      }
+      
+      //// Calculate symmetric next-previous control point x
+      float cxposNext = actualNextX-(distNext * nextbpoint.cx);
+      
+      //// This is a bit of extra logic to limit so that we have a smooth line.
+      //// Limit symmetrical next-previous control point to point where point y-pos line and red control line intersect 
+      float ypercentage = 1f;
+      if (cxposNext < actualX) {
+        cxposNext = actualX;
+        ypercentage = dist/(distNext * nextbpoint.cx);
+      }
+      
+      // Calculate symmetric next-previous control point y
+      float cyposNext = nexty-(myHeight*(nextbpoint.cy)-(nexty-TOP_Y))*ypercentage;
+      
+      // Don't want a glitched bezier line that leads to no point on the last line.
+      if (i != l-1) {
+        app.strokeWeight(2f);
+        app.bezier(actualX, y, actualX+cxpos, TOP_Y+cypos, cxposNext, cyposNext, actualNextX, nexty);
+      }
+      
+      // To show the next control point position (double-edged sword)
+      //app.stroke(255, 120, 120);
+      //app.ellipseMode(CENTER);
+      //app.ellipse(cxposNext, cyposNext, 10f, 10f);
+      
+      float CRECTWI = 20f;
+      float actualcxpos = actualX+cxpos - (CRECTWI*0.5f);
+      float actualcypos = TOP_Y+cypos - (CRECTWI*0.5f);
+      app.noFill();
+      app.strokeWeight(1f);
+      app.stroke(255, 60, 60);
+      //app.line(actualPrevX-cxpos, prev_y-((actualcypos+CRECTWI*0.5f)-prev_y), actualcxpos+CRECTWI*0.5f, actualcypos+CRECTWI*0.5f);
+      app.line(actualX, y, actualcxpos + (CRECTWI*0.5f), actualcypos + (CRECTWI*0.5f));
+      
+      boolean allowHover = true;
+      
+      if (input.mouseX() < actualcxpos+CRECTWI && input.mouseX() >= actualcxpos && input.mouseY() < actualcypos+CRECTWI && input.mouseY() >= actualcypos && allowHover) {
+        app.stroke(255, 230, 230);
+        
+        if (input.primaryOnce) {
+          draggingControlIndex = i;
+          
+          // Cancel out dragging regular point.
+          draggingIndex = -1;
+        }
+      }
+      else {
+        app.stroke(255, 60, 60);
+      }
+      app.rect(actualcxpos, actualcypos, CRECTWI, CRECTWI);
+      
+      if (draggingControlIndex == i) {
+          bpoint.cx = min(max((input.mouseX()-actualX) / (actualNextX - actualX), 0.0f), 1.0f);
+          bpoint.cy = min(max((input.mouseY()-TOP_Y) / (myHeight), 0.0f), 1.0f);
+          save();
+      }
+      
+      if (showVal) {
+        app.fill(255f);
+        app.textSize(10);
+        app.textAlign(CENTER, TOP);
+        app.text(minValue+bpoint.getVal()*(maxValue-minValue), x+offX, y-19f);
+      }
+      
+      return actualX;
+    }
+    
+    
+    @Override
+    public float getNormalizedFloatVal(float ttime) {
+      if (ttime*60f >= timeLength()-0.0002) {
+        return ((ArrayList<P>)points).get(points.size()-1).getVal();
+      }
+      
+      int index = findPointAtTime(ttime);
+      
+      if (index == -1 || index+2 >= ((ArrayList<P>)points).size()) return 0f;
+      
+      P lowerPoint  = ((ArrayList<P>)points).get(index);
+      P higherPoint = ((ArrayList<P>)points).get(index+1);
+      P highererPoint = ((ArrayList<P>)points).get(min(index+2, ((ArrayList<P>)points).size()-1));
+      
+      float timerange = higherPoint.getT()-lowerPoint.getT();
+      float t = ttime*60f-lowerPoint.getT();
+      float percentage = t/timerange;
+      
+      //////////////////////////////////////////////////////////////////////
+      float dist = higherPoint.getT() - lowerPoint.getT();
+      float distNext = highererPoint.getT() - higherPoint.getT();
+      
+      float nextPrevCX = 1f - (distNext * highererPoint.cx / dist);
+      float ypercentage = 1f;
+      
+      
+      if (nextPrevCX < 0f) {
+          nextPrevCX = 0f;
+          ypercentage = dist / (distNext * highererPoint.cx);
+      }
+      
+      // Calculate the symmetric previous control point's Y value.
+      //float nextPrevCY = higherPoint.getVal()
+      //    - (highererPoint.cy - higherPoint.getVal()) * ypercentage;     // WHY is this determined by the point position instead of its anch
+          
+      float nextPrevCY = higherPoint.getVal() - (higherPoint.cy - higherPoint.getVal());
+      ///////////////////////////////////////////////////////////////////////
+      
+      
+      //if (index == 1) {
+      //  console.log(higherPoint.getVal() +" "+ higherPoint.cy);
+      //}
+      
+      // (highererPoint.cy) is incorrect, should be inverse
+      float y = bezierPoint(lowerPoint.getVal(), (1f-higherPoint.cy), (1f-nextPrevCY), higherPoint.getVal(), binarySearchBezierInputValue(percentage, 0.00001d, higherPoint.cx, nextPrevCX));
+      
+      if (ttime == time) {
+        fill(255);
+        ellipse(WIDTH/2, TOP_Y+LABEL_HEIGHT+(1f-y)*myHeight, 10, 10);
+        noFill();
+      }
+      return PApplet.lerp(lowerPoint.getVal(), higherPoint.getVal(), percentage);
+      
+    }
+    
+    protected float binarySearchBezierInputValue(float desiredPercentage, double tolerance, float c1x, float c2x) {
+      long time = System.nanoTime();
+      
+      double inputValue = 0.5f;
+      float bezierResult = 0f;
+      int count = 0;
+      
+      
+      while (bezierResult < (float)(((double)desiredPercentage)-tolerance) || bezierResult > (float)(((double)desiredPercentage)+tolerance)) {
+        if (bezierResult > desiredPercentage) {
+          inputValue -= inputValue*0.5d;
+        }
+        else {
+          inputValue += inputValue*0.5d;
+        }
+        count++;
+        
+        bezierResult = bezierPoint(0f, c1x, c2x, 1f, (float)inputValue);
+        
+        
+        if (count > 100000) break;
+      }
+      
+      int calcTime = int((long)(System.nanoTime()-time)/1000);
+      //println("Time: "+calcTime+"us");
+      return (float)inputValue;
+    }
+    
+    //@Override
+    //protected boolean lineRect(float x1, float y1, float x2, float y2, float rx, float ry, float rw, float rh) {
+  
+    //  // check if the line has hit any of the rectangle's sides
+    //  // uses the Line/Line function below
+    //  boolean left =   lineLine(x1,y1,x2,y2, rx,ry,rx, ry+rh);
+    //  boolean right =  lineLine(x1,y1,x2,y2, rx+rw,ry, rx+rw,ry+rh);
+    //  boolean top =    lineLine(x1,y1,x2,y2, rx,ry, rx+rw,ry);
+    //  boolean bottom = lineLine(x1,y1,x2,y2, rx,ry+rh, rx+rw,ry+rh);
+      
+    //  super.lineRect(rx, ry, rw, rh);
+    
+    //  // if ANY of the above are true, the line
+    //  // has hit the rectangle
+    //  if (left || right || top || bottom) {
+    //    return true;
+    //  }
+    //  return false;
+    //}
+    
+    @Override
+    protected LinearPoint createPoint(float t, float val) {
+      return new BezierPoint(t, val);
+    }
+    
+    @Override
+    protected void runDataElement(int i, float actualX, float actualY) {
+      if (i-1 >= 0) {
+        super.runDataElement(i-1, actualX, actualY);
+      }
+    }
+    
+    @Override
+    protected void renderData() {
+      if (draggingControlIndex != -1 && !input.primaryDown) {
+        draggingControlIndex = -1;
+        save();
+      }
+      super.renderData();
+    }
+  }
   
   
   
@@ -1240,6 +1687,7 @@ public class Sketchpad extends Screen {
     }
     
     public void closeOK() {
+      sound.playSound("select_any");
       panes.remove(this);
       if (priorityPane == this) priorityPane = null;
     }
@@ -1491,6 +1939,7 @@ public class Sketchpad extends Screen {
   
   
   private static final int AUTOMATION_LINEAR = 1;
+  private static final int AUTOMATION_BEZIER = 2;
   
   private class AutomationTypeSelectPane extends Pane {
     
@@ -1513,7 +1962,15 @@ public class Sketchpad extends Screen {
         newPane(automationNamePane);
       }
       
-      button("automationpane-unkown", "unknown_128", "More types coming soon!");
+      if (button("automationpane-bezier", "automation_lerp_128", "Bezier")) {
+        closeOK();
+        
+        removePane(automationNamePane);
+        automationNamePane = new AutomationNamePane(AUTOMATION_BEZIER, xpos, ypos);
+        newPane(automationNamePane);
+      }
+      
+      //button("automationpane-unkown", "unknown_128", "More types coming soon!");
       
     }
   }
@@ -1562,10 +2019,21 @@ public class Sketchpad extends Screen {
             
             // Linear
             case AUTOMATION_LINEAR:
-            LerpAutomationBar bar = new LerpAutomationBar(name);
-            automationBars.put(name, bar);
-            addAutomationBarToDisplay(bar);
+            {
+              LerpAutomationBar bar = new LerpAutomationBar(name);
+              automationBars.put(name, bar);
+              addAutomationBarToDisplay(bar);
+            }
             break;
+            
+            case AUTOMATION_BEZIER:
+            {
+              BezierAutomationBar bar = new BezierAutomationBar(name);
+              automationBars.put(name, bar);
+              addAutomationBarToDisplay(bar);
+            }
+            break;
+            
             
             // Error
             default:
@@ -1731,6 +2199,45 @@ public class Sketchpad extends Screen {
   
   
   
+  // Min max pane
+  private class AutoBarMinMaxConfigurePane extends Pane {
+    private LerpAutomationBar autobar;
+    
+    public AutoBarMinMaxConfigurePane(LerpAutomationBar autobar) {
+      super("autobarminmaxconfigurepane", 400f, 500f);
+      this.autobar = autobar;
+    }
+    
+    public void display() {
+      super.display();
+      
+      textField("autobarminmaxconfigurepane-min", "Min value: ", str(autobar.minValue));
+      textField("autobarminmaxconfigurepane-max", "Max value: ", str(autobar.maxValue));
+      
+      if (button("panetest-tick", "tick_128", "Confirm") || input.enterOnce) {
+        try {
+          float newMinValue = Float.parseFloat(getField("autobarminmaxconfigurepane-min").value);
+          float newMaxValue = Float.parseFloat(getField("autobarminmaxconfigurepane-max").value);
+          
+          if (newMinValue >= newMaxValue) {
+            console.log("Max value can't be smaller than min value!");
+            sound.playSound("nope");
+            return;
+          }
+          
+          autobar.minValue = newMinValue;
+          autobar.maxValue = newMaxValue;
+        }
+        catch (NumberFormatException e) {
+          console.log("Invalid inputs!");
+          sound.playSound("nope");
+          return;
+        }
+        closeOK();
+      }
+    }
+  }
+  
   
   
   
@@ -1895,6 +2402,10 @@ public class Sketchpad extends Screen {
           if (type.equals("LerpAutomationBar")) {
             automationBars.put(name, new LerpAutomationBar(json));
           }
+          
+          if (type.equals("BezierAutomationBar")) {
+            automationBars.put(name, new BezierAutomationBar(json));
+          }
         }
         catch (RuntimeException e) {
           console.warn("Failed to load autobar "+f.getAbsolutePath()+": "+e.getMessage());
@@ -1955,7 +2466,7 @@ public class Sketchpad extends Screen {
       path.substring(0, path.length()-1);
     }
     
-    if (!file.getExt(path).equals(engine.SKETCHIO_EXTENSION) || !file.isDirectory(path)) {
+    if (!file.getExt(path).equals(engine.SKETCHIO_EXTENSION()) || !file.isDirectory(path)) {
       console.warn("Not a valid sketchie file: "+path);
       return;
     }

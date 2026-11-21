@@ -19,13 +19,15 @@ import java.awt.datatransfer.Clipboard;
 import java.awt.image.BufferedImage;
 import java.awt.Desktop;
 import javax.swing.JOptionPane;
-import processing.soundde.*;
 import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.AudioFileFormat;
 import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.AudioInputStream;
 import java.awt.datatransfer.Transferable;
 import java.awt.Image;
+import ddf.minim.*;
+import javax.sound.sampled.*;
+import ddf.minim.ugens.*;
 
 
 
@@ -266,23 +268,6 @@ public String getAndroidWriteableDir() {
   return "";
 }
 
-
-//public PImage getDCaptureImage(DSCapture capture) {
-//    PImage img = createImage(capture.getDisplaySize().width, capture.getDisplaySize().height, RGB);
-//    BufferedImage bimg = capture.getImage();
-//    bimg.getRGB(0, 0, img.width, img.height, img.pixels, 0, img.width);
-//    img.updatePixels();
-//    return img;
-//}
-
-//public int getDCaptureWidth(DSCapture capture) {
-//  return capture.getDisplaySize().width;
-//}
-
-//public int getDCaptureHeight(DSCapture capture) {
-//  return capture.getDisplaySize().height;
-//}
-
 public void openAndroidCamera() {
   
 }
@@ -325,4 +310,10 @@ public class AndroidMedia {
   public boolean isPlaying() {
     return false;
   }
+}
+
+
+public void setTitle(String title) {
+  
+    surface.setTitle(title);
 }

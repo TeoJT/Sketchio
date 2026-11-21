@@ -1,0 +1,17 @@
+{
+  "h": 80,
+  "vy0": 196,
+  "vx1": 696,
+  "vy2": 324,
+  "vx0": 568,
+  "vy1": 196,
+  "mode": "SINGLE",
+  "vx3": 568,
+  "vx2": 696,
+  "vy3": 324,
+  "w": 80,
+  "name": "automationpane-bezier",
+  "x": 568,
+  "y": 196,
+  "locked": false
+}
