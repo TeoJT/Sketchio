@@ -588,7 +588,6 @@ public class TWEngine {
     // You shouldn't call this every frame
     public void setAwake() {
       sleepyMode = false;
-      Thread.dumpStack();
       if (getPowerMode() == PowerMode.SLEEPY) {
         putFPSSystemIntoGraceMode();
         setPowerMode(powerModeBefore);

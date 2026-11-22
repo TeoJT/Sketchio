@@ -43,8 +43,8 @@ final boolean sketch_MAXIMISE = true;
 void settings() {
   try {
     // TODO... we're disabling graphics acceleration?!
-    if (isLinux())
-      System.setProperty("jogl.disable.openglcore", "true");
+    //if (isLinux())
+    //  System.setProperty("jogl.disable.openglcore", "true");
     size(displayWidth, displayHeight, P2D);
     //size(900, 1800, P2D);
     //size(750, 1200, P2D);
@@ -99,7 +99,7 @@ void sketch_openErrorLog(Exception e) {
   
   String errMsg = 
   "Sorry! "+timewayEngine.getAppName()+" crashed :(\n"+
-  "Please provide Teo Taylor with this error log, thanks <3\n\n\n"+
+  "Please provide Neon with this error log, thanks <3\n\n\n"+
   e.getClass().toString()+"\nMessage: \""+
   e.getMessage()+"\"\nStack trace:\n"+
   sStackTrace;
