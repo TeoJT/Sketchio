@@ -25,10 +25,10 @@ public class Sketchpad extends Screen {
   private float canvasPaneScroll = 0.;
   private ArrayList<String> imagesInSketch = new ArrayList<String>();  // This is so that we can know what to remove when we exit this screen.
   private ArrayList<PImage> loadedImages = new ArrayList<PImage>();
+  private ArrayList<TWEngine.AudioModule.Music> sounds = new ArrayList<TWEngine.AudioModule.Music>();
   private JSONObject configJSON = null;
   private AtomicBoolean loading = new AtomicBoolean(true);
   private AtomicInteger processAfterLoadingIndex = new AtomicInteger(0);
-  private float textAreaZoom = 22.0;
   private boolean errorMenu  = false;
   private String errorLog = "";
   private float errorHeight = 0f;
@@ -112,6 +112,9 @@ public class Sketchpad extends Screen {
   AutomationNamePane automationNamePane = null;
   Pane renderingPane = null; // For both RenderOptionsPane and RenderingPane
   Pane autobarConfigPane = null; 
+  HelpMainPagePane helpMainPane = null;
+  HelpContentPane helpContentPane = null;
+  
   
   
   
@@ -146,6 +149,7 @@ public class Sketchpad extends Screen {
     public boolean snapping = true;
     public boolean beatsVisible = false;
     public boolean quartersVisible = false;
+    public float lastInputTime = 0f;
     
     public AutomationBar(String name) {
       this.name = name;
@@ -171,7 +175,7 @@ public class Sketchpad extends Screen {
     protected void colourPickerButton(int x) {
       float y = TOP_Y;
       
-      boolean colorpickerClicked = ui.buttonImg("nothing", RIGHT_X*0.5f+(LABEL_HEIGHT+10f)*float(x), y, LABEL_HEIGHT, LABEL_HEIGHT);
+      boolean colorpickerClicked = buttonImg("nothing", RIGHT_X*0.5f+(LABEL_HEIGHT+10f)*float(x), y, LABEL_HEIGHT, LABEL_HEIGHT);
       app.fill(mycolor);
       app.noStroke();
       app.rect(RIGHT_X*0.5f+(LABEL_HEIGHT+10f)*float(x), y+2f, LABEL_HEIGHT-4f, LABEL_HEIGHT-4f);
@@ -191,7 +195,7 @@ public class Sketchpad extends Screen {
       // Snapping button
       if (snapping) app.tint(255);
       else app.tint(127);
-      boolean snaptoClicked = ui.buttonImg("snapto_64", RIGHT_X*0.5f+(LABEL_HEIGHT+10f)*float(x), y, LABEL_HEIGHT, LABEL_HEIGHT);
+      boolean snaptoClicked = buttonImg("snapto_64", RIGHT_X*0.5f+(LABEL_HEIGHT+10f)*float(x), y, LABEL_HEIGHT, LABEL_HEIGHT);
       app.noTint();
       if (snaptoClicked) {
         snapping = !snapping;
@@ -208,7 +212,7 @@ public class Sketchpad extends Screen {
       if (quartersVisible) app.tint(255);
       else if (beatsVisible) app.tint(180);
       else app.tint(100);
-      boolean beatsClicked = ui.buttonImg("music", RIGHT_X*0.5f+(LABEL_HEIGHT+10f)*float(x), y, LABEL_HEIGHT, LABEL_HEIGHT);
+      boolean beatsClicked = buttonImg("music", RIGHT_X*0.5f+(LABEL_HEIGHT+10f)*float(x), y, LABEL_HEIGHT, LABEL_HEIGHT);
       app.noTint();
       if (beatsClicked) {
         if (quartersVisible) {
@@ -236,15 +240,35 @@ public class Sketchpad extends Screen {
       beatsBarButton(2);
     }
     
+    protected boolean buttonImg(String img, float x, float y, float w, float h) {
+      return ui.buttonImg(img, x, y, w, h) && (activePane == AUTOBAR_PANE); 
+    }
+    
+    protected boolean primaryOnce() {
+      return input.primaryOnce && (activePane == AUTOBAR_PANE); 
+    }
+    
+    protected boolean secondaryOnce() {
+      return input.secondaryOnce && (activePane == AUTOBAR_PANE); 
+    }
+    
+    protected boolean autobarPaneActive() {
+      return (activePane == AUTOBAR_PANE);
+    }
+    
+    public boolean mouseInPane() {
+      float y = TOP_Y;
+      boolean mouseInPane = (input.mouseX() > 0f && input.mouseX() < RIGHT_X-2 && input.mouseY() > y-LABEL_HEIGHT && input.mouseY() < y+myHeight);
+      return mouseInPane;
+    }
+    
     private boolean resizing = false;
-    public boolean display(float yFromBottom) {
+    public void display(float yFromBottom) {
       BOTTOM_Y = HEIGHT-myLowerBarWeight;
       TOP_Y = BOTTOM_Y-yFromBottom-getHeight();
       RIGHT_X = WIDTH;
       
       float y = TOP_Y;
-      
-      boolean mouseInPane = (input.mouseX() > 0f && input.mouseX() < RIGHT_X-2 && input.mouseY() > y && input.mouseY() < y+myHeight+LABEL_HEIGHT);
       
       app.stroke(200);
       app.strokeWeight(2f);
@@ -255,7 +279,7 @@ public class Sketchpad extends Screen {
       app.textAlign(LEFT, TOP);
       app.textSize(LABEL_HEIGHT-10f);
       app.text(name == null ? "null" : name, 5, y+5);
-      app.text(nf(getFloatVal(time), 0, 3), RIGHT_X*0.25f, y+5);
+      app.text(nf(getFloatVal(lastInputTime), 0, 3), RIGHT_X*0.25f, y+5);
       
       displayButtons();
       
@@ -265,7 +289,7 @@ public class Sketchpad extends Screen {
       
       
       // Resizer
-      boolean resizerClicked = ui.buttonImg("dragger_64", RIGHT_X-(LABEL_HEIGHT+10f)*2f, y, LABEL_HEIGHT, LABEL_HEIGHT);
+      boolean resizerClicked = buttonImg("dragger_64", RIGHT_X-(LABEL_HEIGHT+10f)*2f, y, LABEL_HEIGHT, LABEL_HEIGHT);
       if (resizerClicked) {
         resizing = true;
       }
@@ -278,7 +302,7 @@ public class Sketchpad extends Screen {
       }
       
       // Cross button
-      boolean crossClicked = ui.buttonImg("cross", RIGHT_X-LABEL_HEIGHT-5f, y, LABEL_HEIGHT, LABEL_HEIGHT);
+      boolean crossClicked = buttonImg("cross", RIGHT_X-LABEL_HEIGHT-5f, y, LABEL_HEIGHT, LABEL_HEIGHT);
       if (crossClicked) {
         input.primaryOnce = false;  // Really bad practice, don't care.
         sound.playSound("select_smaller");
@@ -300,12 +324,16 @@ public class Sketchpad extends Screen {
       renderData();
       
       display.noClip();
-      
-      return mouseInPane;
     }
     
     public float getNormalizedFloatVal(float ttime) {
       return engine.noise(ttime*0.1);
+    }
+    
+    public float getFloatValForAPIUse(float ttime) {
+      float v = getFloatVal(ttime);
+      lastInputTime = ttime;
+      return v;
     }
     
     public float getFloatVal(float ttime) {
@@ -317,7 +345,7 @@ public class Sketchpad extends Screen {
     }
     
     public float time() {
-      return time*60f;
+      return lastInputTime*60f;
     }
     
     
@@ -448,6 +476,20 @@ public class Sketchpad extends Screen {
     public float cy = 0.5f;
   }
   
+  protected class TextPoint extends LinearPoint {
+    
+    public TextPoint(float t, String val) {
+      super(t, 0f);
+      this.textVal = val;
+    }
+    
+    public void setString(String val) {
+      this.textVal = val;
+    }
+    
+    public String textVal = "Text";
+  }
+  
     
   class LerpAutomationBar<P extends LinearPoint> extends AutomationBar {
     public float maxValue = 1f;
@@ -481,10 +523,6 @@ public class Sketchpad extends Screen {
     
     public float getFloatVal() {
       return minValue+getNormalizedFloatVal(time)*(maxValue-minValue);
-    }
-    
-    public float getNormalizedFloatVal() {
-      return getNormalizedFloatVal((time));
     }
     
     // Simply brings the last point to the end of the animation.
@@ -639,7 +677,7 @@ public class Sketchpad extends Screen {
     protected void minMaxButton(int x) {
       float y = TOP_Y;
       // Set min/max button
-      boolean minMaxButtonClicked = ui.buttonImg("minmax_128", RIGHT_X*0.5f+(LABEL_HEIGHT+10f)*float(x), y, LABEL_HEIGHT, LABEL_HEIGHT);
+      boolean minMaxButtonClicked = buttonImg("minmax_128", RIGHT_X*0.5f+(LABEL_HEIGHT+10f)*float(x), y, LABEL_HEIGHT, LABEL_HEIGHT);
       if (minMaxButtonClicked) {
         removePane(autobarConfigPane);
         autobarConfigPane = new AutoBarMinMaxConfigurePane(this);
@@ -822,26 +860,26 @@ public class Sketchpad extends Screen {
       float lineSelectorY = input.mouseY()-RECTWIHI;
       
       // Hovering over the square point (makes it white)
-      if (input.mouseX() > actualX && input.mouseX() < actualX+RECTWIHI && input.mouseY() > actualY && input.mouseY() < actualY+RECTWIHI && !playing) {
+      if (input.mouseX() > actualX && input.mouseX() < actualX+RECTWIHI && input.mouseY() > actualY && input.mouseY() < actualY+RECTWIHI && !playing && autobarPaneActive()) {
         app.fill(255);
         hoveringOverPoint = true;
         hoverLineIndex = -1;
         
         // Clicking and holding to begin dragging that square.
-        if (input.primaryOnce) {
+        if (primaryOnce()) {
           draggingIndex = pointi;
           unsnapDragX = false;
           unsnapDragY = false;
         }
         
         // Delete the point
-        if (input.secondaryOnce) {
+        if (secondaryOnce()) {
           pointIndexForDeletion = pointi;
         }
       }
       
       // hovering over the line with the mouse (uses lineRect collisison detection)
-      else if (lineHover(linei, actualX, actualY, prevActualX, prevActualY, lineSelectorX, lineSelectorY, RECTWIHI, RECTWIHI) && !playing) {
+      else if (lineHover(linei, actualX, actualY, prevActualX, prevActualY, lineSelectorX, lineSelectorY, RECTWIHI, RECTWIHI) && !playing && autobarPaneActive()) {
         if (!hoveringOverPoint) hoverLineIndex = linei;
         app.fill(mycolor);
         
@@ -1016,8 +1054,6 @@ public class Sketchpad extends Screen {
       app.line(RIGHT_X/2f, TOP_Y, RIGHT_X/2f, BOTTOM_Y);
     }
   }
-  
-  
   
   
   private class BezierAutomationBar<P extends BezierPoint> extends LerpAutomationBar {
@@ -1221,10 +1257,10 @@ public class Sketchpad extends Screen {
       
       boolean allowHover = true;
       
-      if ((input.mouseX() < actualcxpos+CRECTWI && input.mouseX() >= actualcxpos && input.mouseY() < actualcypos+CRECTWI && input.mouseY() >= actualcypos) && allowHover && !playing) {
+      if ((input.mouseX() < actualcxpos+CRECTWI && input.mouseX() >= actualcxpos && input.mouseY() < actualcypos+CRECTWI && input.mouseY() >= actualcypos) && allowHover && !playing && autobarPaneActive()) {
         app.stroke(255, 230, 230);
         
-        if (input.primaryOnce) {
+        if (primaryOnce()) {
           draggingControlIndex = i;
           
           // Cancel out dragging regular point.
@@ -1377,6 +1413,51 @@ public class Sketchpad extends Screen {
         save();
       }
       super.renderData();
+    }
+  }
+  
+  
+  private class TextAutomationBar<P extends TextPoint> extends LerpAutomationBar {
+    
+    public TextAutomationBar(JSONObject json) {
+      super(json);
+    }
+    
+    public TextAutomationBar(String name) {
+      super(name);
+    }
+    
+    @Override
+    public String getAutomationBarType() {
+      return "TextAutomationBar";
+    }
+    
+    @Override
+    protected P loadPoint(JSONObject obj) {
+      return (P) new TextPoint(
+      obj.getFloat("t"), 
+      obj.getFloat("val"),
+      obj.getFloat("cx"),
+      obj.getFloat("cy")
+      );
+    }
+    
+    @Override
+    protected JSONArray savePoints() {
+      JSONArray jsonarr = new JSONArray();
+      for (int i = 0; i < points.size(); i++) {
+        JSONObject jsonpoint = new JSONObject();
+        ArrayList<P> pp = points;
+        P p = pp.get(i);
+        
+        jsonpoint.setFloat("val", p.getVal());
+        jsonpoint.setFloat("t", p.getT());
+        jsonpoint.setFloat("cx", p.cx);
+        jsonpoint.setFloat("cy", p.cy);
+        jsonarr.setJSONObject(i, jsonpoint);
+      }
+      
+      return jsonarr;
     }
   }
   
@@ -1911,6 +1992,9 @@ public class Sketchpad extends Screen {
       
       if (button("configpane-musictimesync", "music_time_128", "Set to length of music")) {
         getField("configpane-length").value = str(sound.getCurrentMusicDuration());
+        if (getField("configpane-length").value.equals("0.0")) {
+          getField("configpane-length").value = "10.0";
+        }
       }
       
       // Anti-aliasing field
@@ -1937,6 +2021,16 @@ public class Sketchpad extends Screen {
       
       // Music selection field
       optionsField("configpane-music", "Music: ", selectedMusic.equals("") ? "(None)" : selectedMusic, /*Options>>*/ musicFiles);
+      
+      if (!getField("configpane-music").value.equals(selectedMusic)) {
+        if (getField("configpane-music").value.equals("(None)")) {
+          sound.stopMusic();
+        }
+        else {
+          selectedMusic = getField("configpane-music").value.equals("(None)") ? "" : getField("configpane-music").value;
+          setMusic(selectedMusic);
+        }
+      }
       
       // BPM field
       textField("configpane-bpm", "BPM: ", str(bpm));
@@ -1980,7 +2074,6 @@ public class Sketchpad extends Screen {
           console.log("Invalid inputs!");
           return;
         }
-        //setMusic(selectedMusic);
         
         
         saveConfig();
@@ -2267,7 +2360,8 @@ public class Sketchpad extends Screen {
       textField("autobarminmaxconfigurepane-min", "Min value: ", str(autobar.minValue));
       textField("autobarminmaxconfigurepane-max", "Max value: ", str(autobar.maxValue));
       
-      if (button("panetest-tick", "tick_128", "Confirm") || input.enterOnce) {
+      // TODO: Only allow enter clicking if the window is active
+      if (button("panetest-tick", "tick_128", "Confirm") || enter()) {
         try {
           float newMinValue = Float.parseFloat(getField("autobarminmaxconfigurepane-min").value);
           float newMaxValue = Float.parseFloat(getField("autobarminmaxconfigurepane-max").value);
@@ -2291,6 +2385,39 @@ public class Sketchpad extends Screen {
     }
   }
   
+  
+  private class HelpMainPagePane extends Pane {
+    public HelpMainPagePane() {
+      super("helpmainpagepane", 500f, 500f);
+    }
+    
+    public void display() {
+      super.display();
+      
+      textSprite("helpmainpagepane-title", "Guide", 42f);
+      
+      if (button("helpmainpagepane-code", "code_128", "Code reference")) {
+        openContent("");
+      }
+      
+      if (button("helpmainpagepane-keys", "key_128", "Keyboard shortcuts")) {
+        openContent("");
+      }
+    }
+    
+    private void openContent(String path) {
+      helpContentPane = new HelpContentPane();
+      newPane(helpContentPane);
+      
+      closeOK();
+    }
+  }
+  
+  private class HelpContentPane extends Pane {
+    public HelpContentPane() {
+      super("helpcontentpane", 800f, 600f);
+    }
+  }
   
   
   
@@ -2459,6 +2586,10 @@ public class Sketchpad extends Screen {
           if (type.equals("BezierAutomationBar")) {
             automationBars.put(name, new BezierAutomationBar(json));
           }
+          
+          if (type.equals("TextAutomationBar")) {
+            
+          }
         }
         catch (RuntimeException e) {
           console.warn("Failed to load autobar "+f.getAbsolutePath()+": "+e.getMessage());
@@ -2537,46 +2668,9 @@ public class Sketchpad extends Screen {
     
     // Only if imgs folder exists
     if (imgPath.length() > 0) {
-      // List out all the files, get each image.
-      File[] imgs = (new File(imgPath)).listFiles();
-      int numberImages = 0;
-      for (File f : imgs) {
-        if (f == null) continue;
-        
-        String pathToSingularImage = f.getAbsolutePath().replaceAll("\\\\", "/");
-        String name = file.getIsolatedFilename(pathToSingularImage);
-        
-        // Only load images
-        if (!file.isImage(pathToSingularImage)) {
-          continue;
-        }
-        
-        // Actual loading (you'll want to run loadSketchie in a seperate thread);
-        PImage img = loadImage(pathToSingularImage);
-        
-        
-        // Error checking
-        if (img == null) {
-          console.warn("Error while loading image "+name);
-          continue;
-        }
-        if (img.width <= 0 && img.height <= 0) {
-          console.warn("Error while loading image "+name);
-          continue;
-        }
-        
-        // To avoid race conditions, we need to put the images in a temp linked list
-        // Add to list so we know what to clear from memory once we're done.
-        imagesInSketch.add(name);
-        loadedImages.add(img);
-        // So that we can check for file updates
-        imgsMap.add(name);
-        numberImages++;
-      }
-      processAfterLoadingIndex.set(numberImages);
+      loadImgs(imgPath, "");
+      processAfterLoadingIndex.set(imagesInSketch.size());
     }
-    
-    
     
     
     ///////////////////
@@ -2610,8 +2704,67 @@ public class Sketchpad extends Screen {
     // Load the autobars
     loadAutobars();
     
+    //////////////////
+    // SOUNDS
+    // Load the sounds
+    
     // Should be safe to check the update checker thread
     startFileUpdateThread();
+  }
+  
+  private void loadSounds(String path, String preName) {
+      if (!file.exists(path) || !file.isDirectory(path))
+          return;
+          
+      String[] paths = file.listFiles(path);
+      if (paths != null) {
+          for (String p : paths) {
+              if (file.isImage(p)) {
+                String name = preName+file.getIsolatedFilename(p);
+                
+              } else if (file.isDirectory(p)) {
+                  loadImgs(p, preName+file.getFilename(p)+"_");
+              }
+          }
+      }
+    
+  }
+  
+  private void loadImgs(String path, String preName) {
+      if (!file.exists(path) || !file.isDirectory(path))
+          return;
+          
+      String[] paths = file.listFiles(path);
+      if (paths != null) {
+          for (String p : paths) {
+              if (file.isImage(p)) {
+                String name = preName+file.getIsolatedFilename(p);
+                
+                // Actual loading (you'll want to run loadSketchie in a seperate thread);
+                PImage img = loadImage(p);
+                
+                // Error checking
+                if (img == null) {
+                  console.warn("Error while loading image "+name);
+                  continue;
+                }
+                if (img.width <= 0 && img.height <= 0) {
+                  console.warn("Error while loading image "+name);
+                  continue;
+                }
+                
+                // To avoid race conditions, we need to put the images in a temp linked list
+                // Add to list so we know what to clear from memory once we're done.
+                imagesInSketch.add(name);
+                loadedImages.add(img);
+                // So that we can check for file updates
+                imgsMap.add(name);
+                
+              } else if (file.isDirectory(p)) {
+                  loadImgs(p, preName+file.getFilename(p)+"_");
+              }
+          }
+      }
   }
   
   private void compileCode(String code) {
@@ -2682,8 +2835,12 @@ public class Sketchpad extends Screen {
   }
   
   public float getAutoFloat(String autobarname) {
+    return getAutoFloat(autobarname, time);
+  }
+  
+  public float getAutoFloat(String autobarname, float timeInput) {
     if (automationBars.containsKey(autobarname)) {
-      return automationBars.get(autobarname).getFloatVal(time);
+      return automationBars.get(autobarname).getFloatValForAPIUse(timeInput);
     }
     else {
       console.warnOnce("Unknown autobar \""+autobarname+"\"");
@@ -2808,7 +2965,7 @@ public class Sketchpad extends Screen {
     
     // Process scrolling
     if (usingCanvasPane) {
-      canvasPaneScroll = input.processScroll(canvasPaneScroll, 100., 2500.);
+      canvasPaneScroll = input.processScroll(canvasPaneScroll, 100f, 2400f);
     }
     
     // Begin moving around.
@@ -3157,7 +3314,7 @@ public class Sketchpad extends Screen {
     // The actual part where we render our animation
     if (rendering && !converting && codeOK()) {
       // This path has already been created so it will DEFO work
-      String frame = engine.APPPATH+"frames/"+nf(renderFrameCount++, 6, 0)+".tiff";
+      String frame = engine.APPPATH+"frames/"+nf(renderFrameCount++, 6, 0)+".tga";
       
       // Do scaling (yay)
       // But if we don't have scaling enabled skip this step, will save performance and time.
@@ -3296,17 +3453,11 @@ public class Sketchpad extends Screen {
       // Display timesets and stuff
       
       boolean mouseInAutomationBarPane = false;
-      float y = 0f;
       
       // Don't display automation bars while a priority pane is showing.
       if (priorityPane == null) {
         for (int i = 0; i < displayAutomationBars.size(); i++) {
-          // Why not just y += displayAutomationBars.get(i).getHeight();?
-          // Because displayAutomationBars.get(i).display may remove bar from displayAutomationBars,
-          // causing an indexoutofbounds afterwards.
-          float hh = displayAutomationBars.get(i).getHeight();
-          mouseInAutomationBarPane |= displayAutomationBars.get(i).display(y);
-          y += hh;
+          mouseInAutomationBarPane |= displayAutomationBars.get(i).mouseInPane();
         }
       }
       
@@ -3332,7 +3483,6 @@ public class Sketchpad extends Screen {
       
       // Show error output.
       if (errorMenu) {
-        //console.log("Error");
         showError();
       }
       
@@ -3344,10 +3494,21 @@ public class Sketchpad extends Screen {
         //sound.setMusicVolume(musicVolume);
         sound.syncMusic(time);
       }
-      else {
-        //sound.setMusicVolume(0.);
+      
+      if (priorityPane == null) {
+        float y = 0f;
+        for (int i = 0; i < displayAutomationBars.size(); i++) {
+          // Why not just y += displayAutomationBars.get(i).getHeight();?
+          // Because displayAutomationBars.get(i).display may remove bar from displayAutomationBars,
+          // causing an indexoutofbounds afterwards.
+          float hh = displayAutomationBars.get(i).getHeight();
+          displayAutomationBars.get(i).display(y);
+          y += hh;
+        }
       }
       
+      // We run this here because we want all windows to be layered over everything, and the lowerbar is the last thing to be rendered (I think)
+      displayPaneObjects();
     }
     else {
       ui.loadingIcon(WIDTH/4, HEIGHT/2);
@@ -3356,10 +3517,6 @@ public class Sketchpad extends Screen {
       app.textAlign(CENTER, TOP);
       app.text("Loading...", WIDTH/4, HEIGHT/2+128);
     }
-    
-    // We run this here because we want all windows to be layered over everything, and the lowerbar is the last thing to be rendered (I think)
-    displayPaneObjects();
-    
     
     ((IOEngine)engine).displaySketchioInput();
   }
@@ -3440,6 +3597,15 @@ public class Sketchpad extends Screen {
         removePane(renderingPane);
         renderingPane = new RenderOptionsPane();
         newPane(renderingPane);
+      }
+      
+      if (ui.button("help_button", "question_point_128", "Guide")) {
+        sound.playSound("select_any");
+        
+        removePane(helpMainPane);
+        removePane(helpContentPane);
+        helpMainPane = new HelpMainPagePane();
+        newPane(helpMainPane);
       }
       
       if (ui.button("folder_button", "folder_128", "Show files")) {

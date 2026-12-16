@@ -227,6 +227,9 @@ class FFmpegEngine {
         outputPath += ".gif";
       }
     }
+    
+    
+    cmd.add("-shortest");
 
     cmd.add(outputPath);
 

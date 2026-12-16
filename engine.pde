@@ -2968,8 +2968,23 @@ public class TWEngine {
     }
     
     public void syncMusic(float expectedTime) {
+      final float tolerance = 0.1f;
+      
+      // Configurable audio latency, for audio devices with a delay. Gotta make sure we can hear the music sync.
+      expectedTime += settings.getFloat("music_latency", 0f);
+      
       if (streamerMusic != null) {
-      streamerMusic.sync(expectedTime);
+        if (expectedTime > getCurrentMusicDuration() || expectedTime < 0f) {
+          pauseMusic();
+          return;
+        }
+        else if (!streamerMusic.isPlaying()) {
+          continueMusic();
+        }
+        
+        if (streamerMusic.time() < expectedTime-tolerance || streamerMusic.time() > expectedTime+tolerance) {
+          streamerMusic.sync(expectedTime);
+        }
       }
     }
     
@@ -9160,6 +9175,7 @@ public final class SpriteSystem {
             
             public float xpos, ypos, zpos;
             public int wi = 0, hi = 0;
+            public float rotation = 0f;
             
             public QuadVertices vertex;
  
@@ -9185,6 +9201,7 @@ public final class SpriteSystem {
             public QuadVertices repositionV;
             public float aspect;
             public Click resizeDrag;
+            public Click rotateDrag;
             public Click repositionDrag;
             public Click select;
             public int currentVertex = 0;
@@ -9193,7 +9210,6 @@ public final class SpriteSystem {
             public int lastFrameShown = 0;
             public float bop = 0.0;
             public int mode = SINGLE;
-            public float rot = HALF_PI;
             public float radius = 100.; //radiusY = 50.;
             
             public float BOX_SIZE = 50;
@@ -9213,6 +9229,7 @@ public final class SpriteSystem {
                 defvertex = new QuadVertices();
                 repositionV = new QuadVertices();
                 resizeDrag     = new Click();
+                rotateDrag     = new Click();
                 repositionDrag = new Click();
                 select         = new Click();
             }
@@ -9333,6 +9350,10 @@ public final class SpriteSystem {
                 }
             }
             
+            public void setRotation(float degrees) {
+              rotation = radians(degrees);
+            }
+            
             public void offmove(float x, float y) {
                 //float oldX = xpos;
                 //float oldY = ypos;
@@ -9425,29 +9446,63 @@ public final class SpriteSystem {
             
             private boolean polyPoint(PVector[] vertices, float px, float py) {
                 boolean collision = false;
+                
+                return polyPoint(vertices[0].x, vertices[0].y, vertices[1].x, vertices[1].y, vertices[2].x, vertices[2].y, vertices[3].x, vertices[3].y, px, py);
+            }
             
-                // go through each of the vertices, plus
-                // the next vertex in the list
-                int next = 0;
-                for (int current=0; current<vertices.length; current++) {
-            
-                // get next vertex in list
-                // if we've hit the end, wrap around to 0
-                next = current+1;
-                if (next == vertices.length) next = 0;
-            
-                // get the PVectors at our current position
-                // this makes our if statement a little cleaner
-                PVector vc = vertices[current];    // c for "current"
-                PVector vn = vertices[next];       // n for "next"
-            
-                // compare position, flip 'collision' variable
-                // back and forth
-                if (((vc.y >= py && vn.y < py) || (vc.y < py && vn.y >= py)) &&
-                    (px < (vn.x-vc.x)*(py-vc.y) / (vn.y-vc.y)+vc.x)) {
+            private boolean polyPoint(float v1x, float v1y, float v2x, float v2y, float v3x, float v3y, float v4x, float v4y, float px, float py) {
+                boolean collision = false;
+                
+                //float centrex = (v4x-v1x)*0.5f;
+                //float centrey = (v4y-v1y)*0.5f;
+                
+                float centrex = v1x+(v3x-v1x)*0.5f;
+                float centrey = v1y+(v3y-v1y)*0.5f;
+                
+                rotatePoint(v1x, v1y, centrex, centrey, rotation);
+                v1x = rotatePointReturnValueX;
+                v1y = rotatePointReturnValueY;
+                
+                rotatePoint(v2x, v2y, centrex, centrey, rotation);
+                v2x = rotatePointReturnValueX;
+                v2y = rotatePointReturnValueY;
+                
+                rotatePoint(v3x, v3y, centrex, centrey, rotation);
+                v3x = rotatePointReturnValueX;
+                v3y = rotatePointReturnValueY;
+                
+                rotatePoint(v4x, v4y, centrex, centrey, rotation);
+                v4x = rotatePointReturnValueX;
+                v4y = rotatePointReturnValueY;
+                
+                //if (((vc.y >= py && vn.y < py) || (vc.y < py && vn.y >= py)) &&
+                //    (px < (vn.x-vc.x)*(py-vc.y) / (vn.y-vc.y)+vc.x)) {
+                if (((v1y >= py && v2y < py) || (v1y < py && v2y >= py)) &&
+                    (px < (v2x-v1x)*(py-v1y) / (v2y-v1y)+v1x)) {
                         collision = !collision;
                 }
+                
+                //if (((vc.y >= py && vn.y < py) || (vc.y < py && vn.y >= py)) &&
+                //    (px < (vn.x-vc.x)*(py-vc.y) / (vn.y-vc.y)+vc.x)) {
+                if (((v2y >= py && v3y < py) || (v2y < py && v3y >= py)) &&
+                    (px < (v3x-v2x)*(py-v2y) / (v3y-v2y)+v2x)) {
+                        collision = !collision;
                 }
+                
+                //if (((vc.y >= py && vn.y < py) || (vc.y < py && vn.y >= py)) &&
+                //    (px < (vn.x-vc.x)*(py-vc.y) / (vn.y-vc.y)+vc.x)) {
+                if (((v3y >= py && v4y < py) || (v3y < py && v4y >= py)) &&
+                    (px < (v4x-v3x)*(py-v3y) / (v4y-v3y)+v3x)) {
+                        collision = !collision;
+                }
+                  
+                //if (((vc.y >= py && vn.y < py) || (vc.y < py && vn.y >= py)) &&
+                //    (px < (vn.x-vc.x)*(py-vc.y) / (vn.y-vc.y)+vc.x)) {
+                if (((v4y >= py && v1y < py) || (v4y < py && v1y >= py)) &&
+                    (px < (v1x-v4x)*(py-v4y) / (v1y-v4y)+v4x)) {
+                        collision = !collision;
+                }
+                
                 return collision;
             }
 
@@ -9485,26 +9540,11 @@ public final class SpriteSystem {
                 }
                 break;
                 case ROTATE:
-                //float decx = float(mouseX)-cx;
-                //float decy = cy-float(mouseY);
-                //if (decy < 0) {
-                //  rot = atan(-decx/decy);
-                //}
-                //else {
-                //  rot = atan(-decx/decy)+PI;
-                //}
-                float cx = xpos+wi/2, cy = ypos+hi/2;
-                float d = BOX_SIZE;
-                float x = cx+sin(rot)*radius,  y = cy+cos(rot)*radius;
-                
-                if (mouseX() > x-d/2 && mouseY() > y-d/2 && mouseX() < x+d/2 && mouseY() < y+d/2) {
-                    return true;
-                }
                 break;
                 default: {
-                    d = BOX_SIZE;
-                    x = (float)wi-d+xpos;
-                    y = (float)hi-d+ypos;
+                    float d = BOX_SIZE;
+                    float x = (float)wi-d+xpos;
+                    float y = (float)hi-d+ypos;
                     if (mouseX() > x && mouseY() > y && mouseX() < x+d && mouseY() < y+d) {
                     return true;
                     }
@@ -9515,55 +9555,13 @@ public final class SpriteSystem {
             }
             
             public float getRot() {
-                return this.rot;
+                return this.rotation;
             }
             
             public void setRot(float r) {
-                this.rot = r;
+                this.rotation = r;
             }
             
-            // hooo now that is some very incomplete code.
-            // Don't use it, it doesn't work.
-            public boolean rotateCollision() {
-                float r = HALF_PI/2 + rot;
-                float xr = radius;
-                float yr = radius;
-                float xd = xpos+float(wi)/2;
-                float yd = ypos+float(hi)/2;
-                float f = 0;
-                if (wi > hi) {
-                f = 1-(float(hi)/float(wi));
-                }
-                else if (hi > wi) {
-                f = 1-(float(wi)/float(hi));
-                }
-                else {
-                f = 0;
-                }
-                
-                float x = sin(r+f)*xr + xd;
-                float y = cos(r+f)*yr + yd;
-                vertex.v[0].x = x;
-                vertex.v[0].y = y;
-                x = sin(r-f+HALF_PI)*xr + xd;
-                y = cos(r-f+HALF_PI)*yr + yd;
-                vertex.v[1].x = x;
-                vertex.v[1].y = y;
-                x = sin(r+f+PI)*xr + xd;
-                y = cos(r+f+PI)*yr + yd;
-                vertex.v[2].x = x;
-                vertex.v[2].y = y;
-                x = sin(r-f+HALF_PI+PI)*xr + xd;
-                y = cos(r-f+HALF_PI+PI)*yr + yd;
-                vertex.v[3].x = x;
-                vertex.v[3].y = y;
-                x = sin(r+f)*xr + xd;
-                y = cos(r+f)*yr + yd;
-                vertex.v[0].x = x;
-                vertex.v[0].y = y;
-                
-                return polyPoint(vertex.v, mouseX(), mouseY());
-            }
             
             
             public boolean mouseWithinSprite() {
@@ -9577,16 +9575,16 @@ public final class SpriteSystem {
                 float yhi = max(min(ypos+hi, canvhi), 0);
                 switch (mode) {
                   case SINGLE: {
-                      return (mouseX() > x && mouseY() > y && mouseX() < xwi && mouseY() < yhi);
+                      return polyPoint(x, y, xwi, y, xwi, yhi, x, yhi, mouseX(), mouseY());  
                       //return (mouseX > x && mouseY > y && mouseX < x+wi && mouseY < y+hi && !repositionDrag.isDragging());
                   }
                   case DOUBLE: {
-                      return (mouseX() > x && mouseY() > y && mouseX() < xwi && mouseY() < yhi);
+                      return polyPoint(x, y, xwi, y, xwi, yhi, x, yhi, mouseX(), mouseY());  
+                      //(mouseX() > x && mouseY() > y && mouseX() < xwi && mouseY() < yhi);
                   }
                   case VERTEX:
                       return polyPoint(vertex.v, mouseX(), mouseY());
                   case ROTATE: {
-                      return rotateCollision();
                 }
                     
                 }
@@ -9634,7 +9632,7 @@ public final class SpriteSystem {
             }
             
             public boolean isDragging() {
-                return resizeDrag.isDragging() || repositionDrag.isDragging();
+                return resizeDrag.isDragging() || repositionDrag.isDragging() || rotateDrag.isDragging();
             }
 
             public void dragReposition() {
@@ -9714,8 +9712,8 @@ public final class SpriteSystem {
                     resizeDrag.update();
                     this.square(x,y, d);
                     if (mouseX() > x && mouseY() > y && mouseX() < x+d && mouseY() < y+d) {
-                    resizeDrag.beginDrag();
-                    this.hoveringOverResizeSquare = true;
+                      resizeDrag.beginDrag();
+                      this.hoveringOverResizeSquare = true;
                     } else {
                     this.hoveringOverResizeSquare = false;
                     }
@@ -9804,38 +9802,6 @@ public final class SpriteSystem {
                 
                 
                 case ROTATE: {
-                    resizeDrag.update();
-                    float cx = xpos+wi/2, cy = ypos+hi/2;
-                    float d = BOX_SIZE;
-                    float x = cx+sin(rot)*radius,  y = cy+cos(rot)*radius;
-                    
-                    this.square(x-d/2, y-d/2, d);
-                    
-                    if (mouseX() > x-d/2 && mouseY() > y-d/2 && mouseX() < x+d/2 && mouseY() < y+d/2) {
-                    resizeDrag.beginDrag();
-                    this.hoveringOverResizeSquare = true;
-                    } else {
-                    this.hoveringOverResizeSquare = false;
-                    }
-                    
-                    if (resizeDrag.isDragging()) {
-                    float decx = (mouseX())-cx;
-                    float decy = cy-(mouseY());
-                    if (decy < 0) {
-                        rot = atan(-decx/decy);
-                    }
-                    else {
-                        rot = atan(-decx/decy)+PI;
-                    }
-                    
-                    //float a = float(wi)/float(hi);
-                    float s = sin(rot);//, c = a*-cos(rot);
-                    if (s != 0.0) {
-                        radius = decx/s;
-                    }
-                    
-                    
-                    }
                 }
                 break;
                     
@@ -9991,6 +9957,57 @@ public final class SpriteSystem {
         public void emptySpriteStack() {
             spritesStack.clear();
         }
+        
+        private float rotatePointReturnValueX = 0f;
+        private float rotatePointReturnValueY = 0f;
+        
+        private void rotatePoint(
+                float vx, float vy,
+                float centrevx, float centrevy,
+                float angle) {
+    
+            // Calculate sine and cosine once
+            float cos = cos(angle);
+            float sin = sin(angle);
+    
+            // Translate vertex relative to rotation centre
+            float dx = vx - centrevx;
+            float dy = vy - centrevy;
+
+            // Apply rotation
+            float rotatedX = dx * cos - dy * sin;
+            float rotatedY = dx * sin + dy * cos;
+
+            rotatePointReturnValueX = rotatedX + centrevx;
+            rotatePointReturnValueY = rotatedY + centrevy;
+        }
+        
+        private void img(String imgName, float v1x, float v1y, float v2x, float v2y, float v3x, float v3y, float v4x, float v4y, float rotation) {
+          float centrex = v1x+(v3x-v1x)*0.5f;
+          float centrey = v1y+(v3y-v1y)*0.5f;
+          
+          rotatePoint(v1x, v1y, centrex, centrey, rotation);
+          v1x = rotatePointReturnValueX;
+          v1y = rotatePointReturnValueY;
+          
+          rotatePoint(v2x, v2y, centrex, centrey, rotation);
+          v2x = rotatePointReturnValueX;
+          v2y = rotatePointReturnValueY;
+          
+          rotatePoint(v3x, v3y, centrex, centrey, rotation);
+          v3x = rotatePointReturnValueX;
+          v3y = rotatePointReturnValueY;
+          
+          rotatePoint(v4x, v4y, centrex, centrey, rotation);
+          v4x = rotatePointReturnValueX;
+          v4y = rotatePointReturnValueY;
+          
+          engine.display.img(imgName, 
+          v1x, v1y,
+          v2x, v2y,
+          v3x, v3y,
+          v4x, v4y);
+        }
 
         private void renderSprite(Sprite s) {
             if (s.isSelected() || (showAllWireframes && keyPressAllowed)) {
@@ -10010,26 +10027,34 @@ public final class SpriteSystem {
             
             // Bug fix (hopefully)
             fill(255);
+            float x = s.getX();
+            float y = s.getY()+s.getHeight()*s.getBop();
+            float wi = (float)s.getWidth();
+            float hi = (s.getHeight()-int((float)s.getHeight()*s.getBop()));
             switch (s.mode) {
               case SINGLE:
-              engine.display.img(s.imgName, s.getX(), s.getY()+s.getHeight()*s.getBop(), s.getWidth(), s.getHeight()-int((float)s.getHeight()*s.getBop()));
+                img(s.imgName, 
+                  x,    y,
+                  x+wi, y,
+                  x+wi, y+hi,
+                  x,    y+hi,
+                  s.rotation);
               break;
               case DOUBLE:
-              engine.display.img(s.imgName, s.getX(), s.getY()+s.getHeight()*s.getBop(), s.getWidth(), s.getHeight()-int((float)s.getHeight()*s.getBop()));
+                img(s.imgName, 
+                  x,    y,
+                  x+wi, y,
+                  x+wi, y+hi,
+                  x,    y+hi,
+                  s.rotation);
               break;
               case VERTEX:
-              //engine.console.log(
-              //s.vertex.v[0].x+","+ s.vertex.v[0].y+","+ 
-              //s.vertex.v[1].x+","+ s.vertex.v[1].y+","+
-              //s.vertex.v[2].x+","+ s.vertex.v[2].y+","+ 
-              //s.vertex.v[3].x+","+ s.vertex.v[3].y);
-              
-              engine.display.img(s.imgName, 
-              s.vertex.v[0].x, s.vertex.v[0].y, 
-              s.vertex.v[1].x, s.vertex.v[1].y, 
-              s.vertex.v[2].x, s.vertex.v[2].y, 
-              s.vertex.v[3].x, s.vertex.v[3].y);
-              
+                img(s.imgName, 
+                s.vertex.v[0].x, s.vertex.v[0].y, 
+                s.vertex.v[1].x, s.vertex.v[1].y, 
+                s.vertex.v[2].x, s.vertex.v[2].y, 
+                s.vertex.v[3].x, s.vertex.v[3].y,
+                s.rotation);
               break;
               case ROTATE:
               //draw.autoImgRotate(s);

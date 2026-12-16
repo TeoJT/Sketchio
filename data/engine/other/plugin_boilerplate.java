@@ -443,6 +443,16 @@ public class CustomPlugin {
   public void spriteV3(String name, float x, float y) {
       call(34, name, x, y);
   }
+  public void audio(String name) {
+      call(35, name);
+  }
+  public void rotateSprite(String name, float r) {
+      call(36, name, r);
+  }
+  public float getAutoFloat(String name, float inputTime) {
+      return getFloat(37, name, inputTime);
+  }
+
 
 
 

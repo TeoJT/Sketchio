@@ -4,6 +4,10 @@
 
 public Object runTWIT(int opcode, Object[] args) {
   try {
+      Sketchpad sk = null;
+      if (timewayEngine.currScreen instanceof Sketchpad) {
+        sk = (Sketchpad)timewayEngine.currScreen;
+      }
     
     // Here, our list of API calls. 
       switch (opcode) {
@@ -62,19 +66,11 @@ public Object runTWIT(int opcode, Object[] args) {
         
         // getTime()
         case 6:
-        if (timewayEngine.currScreen instanceof Sketchpad) {
-          Sketchpad sk = (Sketchpad)timewayEngine.currScreen;
-          return sk.getTime();
-        }
-        else return 0.;
+        return sk.getTime();
         
         // getDelta()
         case 7:
-        if (timewayEngine.currScreen instanceof Sketchpad) {
-          Sketchpad sk = (Sketchpad)timewayEngine.currScreen;
-          return sk.getDelta();
-        }
-        return timewayEngine.display.getDelta();
+        return sk.getDelta();
         
         // getTimeSeconds()
         case 8:
@@ -113,19 +109,11 @@ public Object runTWIT(int opcode, Object[] args) {
         
         // getPath()
         case 14:
-        if (timewayEngine.currScreen instanceof Sketchpad) {
-          Sketchpad sk = (Sketchpad)timewayEngine.currScreen;
           return sk.getPath();
-        }
-        return "";
         
         // getPathDirectorified()
         case 15:
-        if (timewayEngine.currScreen instanceof Sketchpad) {
-          Sketchpad sk = (Sketchpad)timewayEngine.currScreen;
           return sk.getPathDirectorified();
-        }
-        return "";
         
         // getImg(String name);
         case 16: {
@@ -181,10 +169,6 @@ public Object runTWIT(int opcode, Object[] args) {
         
         // shaderUniforms(params...)
         case 24: {
-          if (timewayEngine.currScreen instanceof Sketchpad) {
-            Sketchpad sk = (Sketchpad)timewayEngine.currScreen;
-            
-            
             int l = (int)args[0];
             
             if (sk.shaderParams == null || sk.shaderParams.length != l) {
@@ -195,7 +179,6 @@ public Object runTWIT(int opcode, Object[] args) {
               // Copy data cus we don't want problem with args object being the same in API and sketchpad.
               sk.shaderParams[i] = args[i+1];
             }
-          }
           break;
         }
         
@@ -220,30 +203,17 @@ public Object runTWIT(int opcode, Object[] args) {
         
         // getAutoFloatTest()
         case 28: {
-          if (timewayEngine.currScreen instanceof Sketchpad) {
-            //Sketchpad sk = (Sketchpad)timewayEngine.currScreen;
-            
-            return 0f;
-          }
-          break;
+          return 0f;
         }
         
         // getAutoFloat()
         case 29: {
-          if (timewayEngine.currScreen instanceof Sketchpad) {
-            Sketchpad sk = (Sketchpad)timewayEngine.currScreen;
-            return sk.getAutoFloat((String)args[0]);
-          }
-          return 0f;
+          return sk.getAutoFloat((String)args[0]);
         }
         
         // getBPM()
         case 30: {
-          if (timewayEngine.currScreen instanceof Sketchpad) {
-            Sketchpad sk = (Sketchpad)timewayEngine.currScreen;
-            return sk.getBMP();
-          }
-          return 1f;
+          return sk.getBMP();
         }
         
         // spriteV0()
@@ -270,6 +240,22 @@ public Object runTWIT(int opcode, Object[] args) {
         getSprite((String)args[0]).offvertex(3, (float)args[1], (float)args[2]);
         break;
         
+        // sound(String name, float timepos)
+        case 35:
+        
+        break;
+        
+        // rotateSprite()
+        case 36:
+        timewayEngine.ui.currentSpritePlaceholderSystem.
+        getSprite((String)args[0]).setRotation((float)args[1]);
+        break;
+        
+        // getAutoFloat()
+        case 37: {
+          return sk.getAutoFloat((String)args[0], (float)args[1]);
+        }
+        
         
         
         default:
@@ -281,6 +267,9 @@ public Object runTWIT(int opcode, Object[] args) {
       
       
       
+  }
+  catch (NullPointerException e) {
+    return 0f;
   }
   // Typically a bug in the boilerplate or here.
   catch (IndexOutOfBoundsException e) {
