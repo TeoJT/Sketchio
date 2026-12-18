@@ -5180,10 +5180,6 @@ public class TWEngine {
         // Moved here instead of setup because we want to be able to modify the boilerplate file too without having to restart
         // the program each time.
         
-        console.log(APPPATH+BOILERPLATE_PATH());
-        
-        console.log(file.exists(APPPATH+BOILERPLATE_PATH()));
-        
         if (file.exists(APPPATH+BOILERPLATE_PATH())) {
           String[] txts = app.loadStrings(APPPATH+BOILERPLATE_PATH());
           boolean secondPart = false;

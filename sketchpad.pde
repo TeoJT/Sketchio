@@ -41,7 +41,8 @@ public class Sketchpad extends Screen {
   private PGraphics shaderCanvas;
   private PGraphics scaleCanvas;
   private int renderFrameCount = 0;
-  private float renderFramerate = 0.;
+  private float renderFramerate = 0f;
+  private float doubleClickTimer = 0f;
   //private float musicVolume = 0.5;
   private String selectedMusic = "";
   private String selectedShader = "";
@@ -111,10 +112,10 @@ public class Sketchpad extends Screen {
   AutomationTypeSelectPane automationTypeSelectPane = null;
   AutomationNamePane automationNamePane = null;
   Pane renderingPane = null; // For both RenderOptionsPane and RenderingPane
-  Pane autobarConfigPane = null; 
+  Pane autobarConfigPane = null;
   HelpMainPagePane helpMainPane = null;
   HelpContentPane helpContentPane = null;
-  
+  AutoBarEnterTextPane autobarEnterTextPane = null;
   
   
   
@@ -150,6 +151,7 @@ public class Sketchpad extends Screen {
     public boolean beatsVisible = false;
     public boolean quartersVisible = false;
     public float lastInputTime = 0f;
+    public boolean barUsed = false;
     
     public AutomationBar(String name) {
       this.name = name;
@@ -262,34 +264,44 @@ public class Sketchpad extends Screen {
       return mouseInPane;
     }
     
+    protected void displayAutobarValue() {
+      app.text(nf(getFloatVal(lastInputTime), 0, 3), RIGHT_X*0.25f, TOP_Y+5);
+    }
+    
+    protected void displayAutobarName() {
+      app.text(name == null ? "null" : name, 5, TOP_Y+5);
+    }
+    
     private boolean resizing = false;
     public void display(float yFromBottom) {
+      
+      // For when getAutoBar is not used, we still want to scroll the bar so the user can seek and edit points,
+      // perhaps before writing any code. Set it to the time now.
+      if (!barUsed) {
+        lastInputTime = time;
+      }
+      
       BOTTOM_Y = HEIGHT-myLowerBarWeight;
       TOP_Y = BOTTOM_Y-yFromBottom-getHeight();
       RIGHT_X = WIDTH;
       
-      float y = TOP_Y;
       
       app.stroke(200);
       app.strokeWeight(2f);
       app.fill(40f);
-      app.rect(0f, y, RIGHT_X-2, myHeight+LABEL_HEIGHT);
-      app.line(0f, y+LABEL_HEIGHT, RIGHT_X, y+LABEL_HEIGHT);
+      app.rect(0f, TOP_Y, RIGHT_X-2, myHeight+LABEL_HEIGHT);
+      app.line(0f, TOP_Y+LABEL_HEIGHT, RIGHT_X, TOP_Y+LABEL_HEIGHT);
       app.fill(255);
       app.textAlign(LEFT, TOP);
       app.textSize(LABEL_HEIGHT-10f);
-      app.text(name == null ? "null" : name, 5, y+5);
-      app.text(nf(getFloatVal(lastInputTime), 0, 3), RIGHT_X*0.25f, y+5);
+      displayAutobarName();
+      displayAutobarValue();
       
       displayButtons();
       
       
-      
-      
-      
-      
       // Resizer
-      boolean resizerClicked = buttonImg("dragger_64", RIGHT_X-(LABEL_HEIGHT+10f)*2f, y, LABEL_HEIGHT, LABEL_HEIGHT);
+      boolean resizerClicked = buttonImg("dragger_64", RIGHT_X-(LABEL_HEIGHT+10f)*2f, TOP_Y, LABEL_HEIGHT, LABEL_HEIGHT);
       if (resizerClicked) {
         resizing = true;
       }
@@ -302,7 +314,7 @@ public class Sketchpad extends Screen {
       }
       
       // Cross button
-      boolean crossClicked = buttonImg("cross", RIGHT_X-LABEL_HEIGHT-5f, y, LABEL_HEIGHT, LABEL_HEIGHT);
+      boolean crossClicked = buttonImg("cross", RIGHT_X-LABEL_HEIGHT-5f, TOP_Y, LABEL_HEIGHT, LABEL_HEIGHT);
       if (crossClicked) {
         input.primaryOnce = false;  // Really bad practice, don't care.
         sound.playSound("select_smaller");
@@ -310,7 +322,7 @@ public class Sketchpad extends Screen {
         save();
       }
       
-      display.clip(0f, y+LABEL_HEIGHT, RIGHT_X, myHeight);
+      display.clip(0f, TOP_Y+LABEL_HEIGHT, RIGHT_X, myHeight);
       app.noStroke();
       //app.fill(0, 127);
       //app.rect(5, 5, SELECTION_BOX_WIDTH, LABEL_HEIGHT-10f);
@@ -324,6 +336,7 @@ public class Sketchpad extends Screen {
       renderData();
       
       display.noClip();
+      barUsed = false;
     }
     
     public float getNormalizedFloatVal(float ttime) {
@@ -333,6 +346,7 @@ public class Sketchpad extends Screen {
     public float getFloatValForAPIUse(float ttime) {
       float v = getFloatVal(ttime);
       lastInputTime = ttime;
+      barUsed = true;
       return v;
     }
     
@@ -483,11 +497,15 @@ public class Sketchpad extends Screen {
       this.textVal = val;
     }
     
-    public void setString(String val) {
+    public void setText(String val) {
       this.textVal = val;
     }
     
-    public String textVal = "Text";
+    public String getText() {
+      return this.textVal;
+    }
+    
+    private String textVal = "Text";
   }
   
     
@@ -663,7 +681,7 @@ public class Sketchpad extends Screen {
         app.fill(255);
         app.textSize(10);
         app.textAlign(CENTER, TOP);
-        app.text(getFloatVal(posToTime), x+offX, y-19f);
+        app.text(point.val, x+offX, y-19f);
       }
       
       return actualX;
@@ -694,6 +712,10 @@ public class Sketchpad extends Screen {
       colourPickerButton(1);
       snappingButton(2);
       beatsBarButton(3);
+    }
+    
+    protected boolean pointHover(float pointx, float pointy, float mousex, float mousey) {
+      return (mousex > pointx && mousex < pointx+RECTWIHI && mousey > pointy && mousey < pointy+RECTWIHI);
     }
     
     @SuppressWarnings("unused")
@@ -852,7 +874,6 @@ public class Sketchpad extends Screen {
       runStandardPointBehavior(i, i, actualX, actualY);
     }
     
-    
     protected void runStandardPointBehavior(int pointi, int linei, float actualX, float actualY) {
       LinearPoint point = points.get(pointi);
       
@@ -860,7 +881,7 @@ public class Sketchpad extends Screen {
       float lineSelectorY = input.mouseY()-RECTWIHI;
       
       // Hovering over the square point (makes it white)
-      if (input.mouseX() > actualX && input.mouseX() < actualX+RECTWIHI && input.mouseY() > actualY && input.mouseY() < actualY+RECTWIHI && !playing && autobarPaneActive()) {
+      if (pointHover(actualX, actualY, input.mouseX(), input.mouseY()) && !playing && autobarPaneActive()) {
         app.fill(255);
         hoveringOverPoint = true;
         hoverLineIndex = -1;
@@ -1417,7 +1438,12 @@ public class Sketchpad extends Screen {
   }
   
   
+  
+  
   private class TextAutomationBar<P extends TextPoint> extends LerpAutomationBar {
+    float BAR_Y = 0f;
+    float BAR_WIDTH = 10f;
+    float BAR_HEIGHT = 60f;
     
     public TextAutomationBar(JSONObject json) {
       super(json);
@@ -1435,10 +1461,8 @@ public class Sketchpad extends Screen {
     @Override
     protected P loadPoint(JSONObject obj) {
       return (P) new TextPoint(
-      obj.getFloat("t"), 
-      obj.getFloat("val"),
-      obj.getFloat("cx"),
-      obj.getFloat("cy")
+        obj.getFloat("t"), 
+        obj.getString("val")
       );
     }
     
@@ -1450,14 +1474,194 @@ public class Sketchpad extends Screen {
         ArrayList<P> pp = points;
         P p = pp.get(i);
         
-        jsonpoint.setFloat("val", p.getVal());
         jsonpoint.setFloat("t", p.getT());
-        jsonpoint.setFloat("cx", p.cx);
-        jsonpoint.setFloat("cy", p.cy);
+        jsonpoint.setString("val", p.getText());
         jsonarr.setJSONObject(i, jsonpoint);
       }
       
       return jsonarr;
+    }
+    
+    @Override
+    protected boolean pointHover(float pointx, float pointy, float mousex, float mousey) {
+      return (mousex > pointx) && (mousex < pointx+BAR_WIDTH) && (mousey > BAR_Y) && (mousey < BAR_Y+BAR_HEIGHT);
+    }
+    
+    protected void doubleClickLineAction(int lineIndex, float x) {
+      removePane(autobarEnterTextPane);
+      autobarEnterTextPane = new AutoBarEnterTextPane(((ArrayList<P>)points).get(lineIndex), this);
+      autobarEnterTextPane.display();
+      autobarEnterTextPane.move(max(x, 20f), min(BAR_Y-20f, HEIGHT-myLowerBarWeight-35f-autobarEnterTextPane.getHi()));
+      newPane(autobarEnterTextPane);
+      
+      if ((autobarEnterTextPane.getX()+autobarEnterTextPane.getWi()) > WIDTH) {
+        autobarEnterTextPane.move(WIDTH-autobarEnterTextPane.getWi(), autobarEnterTextPane.getY());
+        input.primaryOnce = false;
+        input.primaryDown = false;
+      }
+    }
+    
+    @Override
+    protected boolean lineHover(int lineIndex, float x1, float y1, float x2, float y2, float rx, float ry, float rw, float rh) {
+      rx += rw;
+      ry += rh;
+      boolean hover = (rx > x2) && (rx < x1) && (ry > BAR_Y) && (ry < BAR_Y+BAR_HEIGHT);
+      
+      int l = ((ArrayList<P>)points).size();
+      if (lineIndex < 0 || lineIndex >= l) {  // Safety check
+        return hover;
+      }
+      
+      if (hover && primaryOnce()) {
+        if (doubleClickTimer > 0f) {
+          doubleClickLineAction(lineIndex, x2);
+        }
+        else {
+          beginDoubleClickTimer();
+        }
+      }
+      
+      return hover;
+    }
+    
+    protected void displayPointValue(P point, float actualX, float actualNextX) {
+        //long before = System.nanoTime();
+      
+        app.fill(255);
+        app.textAlign(LEFT, CENTER);
+        
+        float SMALLEST_SIZE = 10f;
+        
+        // Fun fact, adjusting this to a bigger value could actually improve performance if you really need it.
+        float STEP = 0.5f;
+        
+        float size = min(BAR_HEIGHT-6f, 30f);
+        float dist = actualNextX-actualX-10f;
+        
+        app.textFont(engine.DEFAULT_FONT, size);
+        float wi = app.textWidth(point.getText())+10f;
+        while ((wi > dist)) {
+          if (size < SMALLEST_SIZE) {
+            break;
+          }
+          size -= STEP;
+          app.textFont(engine.DEFAULT_FONT, size);
+          wi = app.textWidth(point.getText())+10f;
+        }
+        
+        if (size < SMALLEST_SIZE) {
+          display.clip(actualX, BAR_Y, actualNextX-actualX, BAR_HEIGHT);
+        }
+        
+        app.text(point.getText(), actualX+10f, BAR_Y+BAR_HEIGHT*0.5f);
+        
+        if (size < SMALLEST_SIZE) {
+          display.noClip();
+        }
+        
+        //console.log(((int)(System.nanoTime()-before))/1000);
+    }
+    
+    @Override
+    protected float plotLine(int i, boolean showVal) {
+      P point = ((ArrayList<P>)points).get(i);
+      float normalizedX = point.getT()/timeLength();
+      float TOTAL_WIDTH = timeLength()*autoBarZoom;
+      float tt = (time())/timeLength();
+      float offX = (RIGHT_X/2f)-tt*TOTAL_WIDTH;
+      float x = (normalizedX)*TOTAL_WIDTH;
+      float actualX = x+offX;
+      
+      TextPoint nextpoint;
+      if (i+1 < ((ArrayList<P>)points).size()) {
+        nextpoint = ((ArrayList<P>)points).get(i+1);
+      }
+      else {
+        return actualX;
+      }
+      
+      float offNextX = (RIGHT_X/2f)-tt*TOTAL_WIDTH;
+      float normalizedNextX = nextpoint.getT()/timeLength();
+      float nextx = (normalizedNextX)*TOTAL_WIDTH;
+      float actualNextX = nextx+offNextX;
+      
+      app.noFill();
+      app.strokeWeight(1f);
+      app.rect(actualX, BAR_Y, actualNextX-actualX, BAR_HEIGHT);
+      
+      if (showVal) {
+        displayPointValue(point, actualX, actualNextX);
+      }
+      
+      return actualX;
+    }
+    
+    @Override
+    protected void renderData() {
+      BAR_HEIGHT = min(60f, myHeight-8f);
+      BAR_Y = (TOP_Y + myHeight*0.5f - BAR_HEIGHT*0.5f);
+      super.renderData();
+    }
+    
+    @Override
+    protected void runDataElement(int i, float actualX, float actualY) {
+      if (i-1 >= 0) { 
+        runStandardPointBehavior(i, i-1, actualX, actualY);
+      }
+      
+      //app.noFill();
+      //app.stroke(mycolor);
+      app.noStroke();
+      app.rect(actualX, BAR_Y, 10f, BAR_HEIGHT);
+    }
+    
+    @Override
+    protected LinearPoint createPoint(float t, float val) {
+      return new TextPoint(t, "Text");
+    }
+    
+    public String getStringVal(float ttime) {
+      if (ttime*60f >= timeLength()-0.0002) {
+        return ((ArrayList<P>)points).get(((ArrayList<P>)points).size()-1).getText();
+      }
+      
+      int index = findPointAtTime(ttime);
+      
+      if (index == -1) return "";
+      
+      try {
+        P point = ((ArrayList<P>)points).get(index);
+        
+        return point.getText();
+      }
+      catch (IndexOutOfBoundsException e) {
+        return "";
+      }
+    }
+    
+    public String getAutoStringForAPIUse(float ttime) {
+      lastInputTime = ttime;
+      barUsed = true;
+      return getStringVal(ttime);
+    }
+    
+    @Override
+    public float getFloatValForAPIUse(float ttime) {
+      console.warnOnce("getFloatVal() can't be used on a text autobar ("+name+").");
+      return 0f;
+    }
+    
+    @Override
+    protected void displayAutobarValue() {
+      app.text(getStringVal(lastInputTime), RIGHT_X*0.25f, TOP_Y+5);
+    }
+    
+    
+    @Override
+    protected void displayButtons() {
+      colourPickerButton(1);
+      snappingButton(2);
+      beatsBarButton(3);
     }
   }
   
@@ -1620,7 +1824,6 @@ public class Sketchpad extends Screen {
     private HashMap<String, TextField> textFields = new HashMap<String, TextField>();
     public boolean showXButton = true;
     
-    
     public Pane(String name, float x, float y) {
       windowName = name;
       paneID = paneIDCounter;
@@ -1628,14 +1831,35 @@ public class Sketchpad extends Screen {
       
       xpos = x;
       ypos = y;
-      originalXpos = xpos;
-      originalYpos = ypos;
+      originalXpos = x;
+      originalYpos = y;
     }
     
     public void bringToFront() {
       // Easy way to do this.
       panes.remove(this);
       panes.add(this);
+    }
+    
+    public void move(float x, float y) {
+      xpos = x;
+      ypos = y;
+    }
+    
+    public float getX() {
+      return xpos;
+    }
+    
+    public float getY() {
+      return ypos;
+    }
+    
+    public float getWi() {
+      return paneWi;
+    }
+    
+    public float getHi() {
+      return paneHi;
     }
     
     protected boolean enter() {
@@ -1646,8 +1870,8 @@ public class Sketchpad extends Screen {
     // This means having multiple of the same type of windows is a really bad idea.
     // Fix the bug for having multiple of the same sprites inside SpriteSystem.
     public boolean button(String name, String texture, String displayText) {
-      boolean value = ui.button(name, texture, displayText);
       gui.getSprite(name).offmove(xpos-originalXpos, ypos-originalYpos);
+      boolean value = ui.button(name, texture, displayText);
       
       if (activePane == paneID && !gui.interactable) {
         return value;
@@ -2086,6 +2310,7 @@ public class Sketchpad extends Screen {
   
   private static final int AUTOMATION_LINEAR = 1;
   private static final int AUTOMATION_BEZIER = 2;
+  private static final int AUTOMATION_TEXT   = 3;
   
   private class AutomationTypeSelectPane extends Pane {
     
@@ -2116,8 +2341,13 @@ public class Sketchpad extends Screen {
         newPane(automationNamePane);
       }
       
-      //button("automationpane-unkown", "unknown_128", "More types coming soon!");
-      
+      if (button("automationpane-text", "automation_text_128", "Text")) {
+        closeOK();
+        
+        removePane(automationNamePane);
+        automationNamePane = new AutomationNamePane(AUTOMATION_TEXT, xpos, ypos);
+        newPane(automationNamePane);
+      }
     }
   }
   
@@ -2180,6 +2410,13 @@ public class Sketchpad extends Screen {
             }
             break;
             
+            case AUTOMATION_TEXT:
+            {
+              TextAutomationBar bar = new TextAutomationBar(name);
+              automationBars.put(name, bar);
+              addAutomationBarToDisplay(bar);
+            }
+            break;
             
             // Error
             default:
@@ -2247,6 +2484,12 @@ public class Sketchpad extends Screen {
       
       // Start rendering button
       if (button("renderpane-ok", "tick_128", "Start rendering")) {
+        if (!codeOK()) {
+          console.log("Please fix code errors first!");
+          closeOK();
+          return;
+        }
+        
         renderFormat = getField("renderpane-format").value;
         
         String pixelscale = getField("renderpane-scale").value;
@@ -2361,7 +2604,7 @@ public class Sketchpad extends Screen {
       textField("autobarminmaxconfigurepane-max", "Max value: ", str(autobar.maxValue));
       
       // TODO: Only allow enter clicking if the window is active
-      if (button("panetest-tick", "tick_128", "Confirm") || enter()) {
+      if (button("autobarminmaxconfigurepane-tick", "tick_128", "Confirm") || enter()) {
         try {
           float newMinValue = Float.parseFloat(getField("autobarminmaxconfigurepane-min").value);
           float newMaxValue = Float.parseFloat(getField("autobarminmaxconfigurepane-max").value);
@@ -2385,6 +2628,37 @@ public class Sketchpad extends Screen {
     }
   }
   
+  private class AutoBarEnterTextPane extends Pane {
+    private TextPoint editPoint;
+    private TextAutomationBar textAutoBar;
+    
+    public AutoBarEnterTextPane(TextPoint editPoint, TextAutomationBar textAutoBar) {
+      super("autobarentertextpane", 200f, 200f);
+      this.editPoint = editPoint;
+      this.textAutoBar = textAutoBar;
+    }
+    
+    public void display() {
+      super.display();
+      
+      textField("autobarentertextpane-text", "Text: ", editPoint.getText());
+      
+      // TODO: Only allow enter clicking if the window is active
+      if (button("autobarentertextpane-tick", "tick_128", "Confirm") || enter()) {
+        // Just to make it near-impossible to crash Sketchio with an outofmemory exception.
+        String newText = getField("autobarentertextpane-text").value;
+        if (newText.length() > 4096) {
+          console.log("Text value limited at 4096 characters!");
+          sound.playSound("nope");
+        }
+        else {
+          editPoint.setText(newText);
+          textAutoBar.save();
+          closeOK();
+        }
+      }
+    }
+  }
   
   private class HelpMainPagePane extends Pane {
     public HelpMainPagePane() {
@@ -2418,6 +2692,7 @@ public class Sketchpad extends Screen {
       super("helpcontentpane", 800f, 600f);
     }
   }
+  
   
   
   
@@ -2588,7 +2863,7 @@ public class Sketchpad extends Screen {
           }
           
           if (type.equals("TextAutomationBar")) {
-            
+            automationBars.put(name, new TextAutomationBar(json));
           }
         }
         catch (RuntimeException e) {
@@ -2846,6 +3121,25 @@ public class Sketchpad extends Screen {
       console.warnOnce("Unknown autobar \""+autobarname+"\"");
     }
     return -1f;
+  }
+  
+  public String getAutoString(String autobarname) {
+    return getAutoString(autobarname, time);
+  }
+  
+  public String getAutoString(String autobarname, float timeInput) {
+    if (automationBars.containsKey(autobarname)) {
+      if (automationBars.get(autobarname) instanceof TextAutomationBar) {
+        return ((TextAutomationBar)automationBars.get(autobarname)).getAutoStringForAPIUse(timeInput);
+      }
+      else {
+        console.warnOnce("getAutoString() can't be used with "+autobarname+" because it is not a text-based autobar.");
+      }
+    }
+    else {
+      console.warnOnce("Unknown autobar \""+autobarname+"\"");
+    }
+    return "";
   }
   
   public boolean codeOK() {
@@ -3358,6 +3652,10 @@ public class Sketchpad extends Screen {
     }
   }
   
+  private void beginDoubleClickTimer() {
+    doubleClickTimer = 20f;
+  }
+  
   private void displayPaneObjects() {
     ui.useSpriteSystem(gui);
     
@@ -3383,6 +3681,10 @@ public class Sketchpad extends Screen {
   
   public void content() {
     power.setAwake();
+    
+    if (doubleClickTimer > 0f) {
+      doubleClickTimer -= display.getDelta();
+    }
     
     // From the previous frame, see which pane won (at the top of the UI) for becoming the active pane.
     activePaneSwitch = false;  // This will get set to true if switching panes.
@@ -3473,7 +3775,7 @@ public class Sketchpad extends Screen {
         // a pause before we can zoom out the bars. EZ.
         if (activePane == AUTOBAR_PANE) {
           if (autoBarsZoomPauseTimeout <= 0) {
-            autoBarZoomScroll = input.processScroll(autoBarZoomScroll, -100f, 4000f);
+            autoBarZoomScroll = input.processScroll(autoBarZoomScroll, -100f, 8000f);
           }
         }
       }
@@ -3594,9 +3896,14 @@ public class Sketchpad extends Screen {
       if (ui.button("render_button", "image_128", "Render")) {
         sound.playSound("select_any");
         
-        removePane(renderingPane);
-        renderingPane = new RenderOptionsPane();
-        newPane(renderingPane);
+        if (codeOK()) {
+          removePane(renderingPane);
+          renderingPane = new RenderOptionsPane();
+          newPane(renderingPane);
+        }
+        else {
+          console.log("Please fix code errors first!");
+        }
       }
       
       if (ui.button("help_button", "question_point_128", "Guide")) {

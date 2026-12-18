@@ -128,6 +128,7 @@ public class CustomPlugin {
   public final int BASELINE = 0;
   public final int TOP = 101;
   public final int BOTTOM = 102;
+  public final int LEFT = 37;
   public final int NORMAL     = 1;
   public final int IMAGE      = 2;
   public final int CLAMP = 0;
@@ -451,6 +452,12 @@ public class CustomPlugin {
   }
   public float getAutoFloat(String name, float inputTime) {
       return getFloat(37, name, inputTime);
+  }
+  public String getAutoString(String name) {
+      return getString(38, name);
+  }
+  public String getAutoString(String name, float inputTime) {
+      return getString(39, name, inputTime);
   }
 
 

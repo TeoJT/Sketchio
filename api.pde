@@ -256,6 +256,16 @@ public Object runTWIT(int opcode, Object[] args) {
           return sk.getAutoFloat((String)args[0], (float)args[1]);
         }
         
+        // getAutoString()
+        case 38: {
+          return sk.getAutoString((String)args[0]);
+        }
+        
+        // getAutoString()
+        case 39: {
+          return sk.getAutoString((String)args[0], (float)args[1]);
+        }
+        
         
         
         default:
