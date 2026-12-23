@@ -1862,6 +1862,8 @@ public class TWEngine {
         
         this.width = maxWidth+SPACING*2.+OFFSET_SPACING_X;
         this.height = hi+SPACING;
+        this.x = max(min(this.x, display.WIDTH-this.width), 0f);
+        this.y = max(min(this.y, display.HEIGHT-this.height), 0f);
         
         // lil fix
         if (this.y+this.height > display.HEIGHT) {

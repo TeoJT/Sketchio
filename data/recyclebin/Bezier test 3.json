@@ -1,0 +1,26 @@
+{
+  "quarters_visible": false,
+  "min_value": 0,
+  "color": -14773,
+  "data": [
+    {
+      "val": 0.5,
+      "t": 0,
+      "cx": 0.5,
+      "cy": 0.5
+    },
+    {
+      "val": 0.5126796364784241,
+      "t": 2148.83984375,
+      "cx": 0.5,
+      "cy": 0.5
+    }
+  ],
+  "snapping": true,
+  "name": "Bezier test 3",
+  "in_view": true,
+  "type": "BezierAutomationBar",
+  "beats_visible": true,
+  "height": 295.75,
+  "max_value": 1
+}

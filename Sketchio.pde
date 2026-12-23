@@ -52,8 +52,6 @@ void settings() {
     pixelDensity(1);
     
     
-    // Ugly, I know. But we're at the lowest level point in the program, so ain't
-    // much we can do.
     final String iconLocation = "data/engine/img/icon.png";
     File f = new File(sketchPath()+"/"+iconLocation);
     if (f.exists()) {
@@ -68,7 +66,7 @@ void settings() {
     
   }
   catch (Exception e) {
-    minimalErrorDialog("A fatal error has occurred: \n"+e.getMessage()+"\n"+e.getStackTrace());
+    minimalErrorDialog("A startup error has occurred: \n"+e.getMessage()+"\n"+e.getStackTrace());
   }
 }
 

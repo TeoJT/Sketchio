@@ -107,15 +107,16 @@ public class Sketchpad extends Screen {
   private ArrayList<AutomationBar> displayAutomationBars = new ArrayList<AutomationBar>();
   
   // Panes
-  TestPane testPane = null;
-  ConfigPane configPane = null;
-  AutomationTypeSelectPane automationTypeSelectPane = null;
-  AutomationNamePane automationNamePane = null;
-  Pane renderingPane = null; // For both RenderOptionsPane and RenderingPane
-  Pane autobarConfigPane = null;
-  HelpMainPagePane helpMainPane = null;
-  HelpContentPane helpContentPane = null;
-  AutoBarEnterTextPane autobarEnterTextPane = null;
+  private TestPane testPane = null;
+  private ConfigPane configPane = null;
+  private AutomationTypeSelectPane automationTypeSelectPane = null;
+  private AutomationNamePane automationNamePane = null;
+  private Pane renderingPane = null; // For both RenderOptionsPane and RenderingPane
+  private Pane autobarConfigPane = null;
+  private HelpMainPagePane helpMainPane = null;
+  private HelpContentPane helpContentPane = null;
+  private AutoBarEnterTextPane autobarEnterTextPane = null;
+  private YesNoPane autobarDeleteConfirmationPane = null;
   
   
   
@@ -152,6 +153,8 @@ public class Sketchpad extends Screen {
     public boolean quartersVisible = false;
     public float lastInputTime = 0f;
     public boolean barUsed = false;
+    protected boolean anyButtonClicked = false;
+    protected AtomicBoolean saving = new AtomicBoolean(false);
     
     public AutomationBar(String name) {
       this.name = name;
@@ -178,17 +181,18 @@ public class Sketchpad extends Screen {
       float y = TOP_Y;
       
       boolean colorpickerClicked = buttonImg("nothing", RIGHT_X*0.5f+(LABEL_HEIGHT+10f)*float(x), y, LABEL_HEIGHT, LABEL_HEIGHT);
+      anyButtonClicked |= colorpickerClicked;
       app.fill(mycolor);
       app.noStroke();
       app.rect(RIGHT_X*0.5f+(LABEL_HEIGHT+10f)*float(x), y+2f, LABEL_HEIGHT-4f, LABEL_HEIGHT-4f);
       if (colorpickerClicked) {
-        Runnable r = new Runnable() {
+        Runnable runWhenColourSelected = new Runnable() {
           public void run() {
             mycolor = ui.getPickedColor();
             save();
           }
         };
-        ui.colorPicker(RIGHT_X*0.5f+LABEL_HEIGHT, y+LABEL_HEIGHT, r);
+        ui.colorPicker(RIGHT_X*0.5f+LABEL_HEIGHT, y+LABEL_HEIGHT, runWhenColourSelected);
       }
     }
     
@@ -198,6 +202,7 @@ public class Sketchpad extends Screen {
       if (snapping) app.tint(255);
       else app.tint(127);
       boolean snaptoClicked = buttonImg("snapto_64", RIGHT_X*0.5f+(LABEL_HEIGHT+10f)*float(x), y, LABEL_HEIGHT, LABEL_HEIGHT);
+      anyButtonClicked |= snaptoClicked;
       app.noTint();
       if (snaptoClicked) {
         snapping = !snapping;
@@ -215,6 +220,7 @@ public class Sketchpad extends Screen {
       else if (beatsVisible) app.tint(180);
       else app.tint(100);
       boolean beatsClicked = buttonImg("music", RIGHT_X*0.5f+(LABEL_HEIGHT+10f)*float(x), y, LABEL_HEIGHT, LABEL_HEIGHT);
+      anyButtonClicked |= beatsClicked;
       app.noTint();
       if (beatsClicked) {
         if (quartersVisible) {
@@ -284,7 +290,8 @@ public class Sketchpad extends Screen {
       BOTTOM_Y = HEIGHT-myLowerBarWeight;
       TOP_Y = BOTTOM_Y-yFromBottom-getHeight();
       RIGHT_X = WIDTH;
-      
+            
+      anyButtonClicked = false;
       
       app.stroke(200);
       app.strokeWeight(2f);
@@ -296,30 +303,63 @@ public class Sketchpad extends Screen {
       app.textSize(LABEL_HEIGHT-10f);
       displayAutobarName();
       displayAutobarValue();
-      
+
       displayButtons();
       
-      
-      // Resizer
-      boolean resizerClicked = buttonImg("dragger_64", RIGHT_X-(LABEL_HEIGHT+10f)*2f, TOP_Y, LABEL_HEIGHT, LABEL_HEIGHT);
-      if (resizerClicked) {
-        resizing = true;
-      }
-      if (resizing) {
-        myHeight = max(BOTTOM_Y-input.mouseY()-yFromBottom-LABEL_HEIGHT/2f, 30f);
-        if (!input.primaryDown) {
-          resizing = false;
-          save();
-        }
-      }
-      
       // Cross button
-      boolean crossClicked = buttonImg("cross", RIGHT_X-LABEL_HEIGHT-5f, TOP_Y, LABEL_HEIGHT, LABEL_HEIGHT);
+      boolean crossClicked = buttonImg("cross_128", RIGHT_X-LABEL_HEIGHT-5f, TOP_Y, LABEL_HEIGHT, LABEL_HEIGHT);
+      anyButtonClicked |= crossClicked;
       if (crossClicked) {
         input.primaryOnce = false;  // Really bad practice, don't care.
         sound.playSound("select_smaller");
         displayAutomationBars.remove(this);
         save();
+      }
+      
+      AutomationBar me = this;
+      boolean optionsClicked = buttonImg("options_64", RIGHT_X-(LABEL_HEIGHT+10f)*2f, TOP_Y, LABEL_HEIGHT, LABEL_HEIGHT);
+      anyButtonClicked |= optionsClicked;
+      if (optionsClicked) {
+        String[] labels = new String[2];
+        Runnable[] actions = new Runnable[2];
+        
+        labels[0] = "Rename";
+        actions[0] = new Runnable() {public void run() {
+          removePane(autobarConfigPane);
+          autobarConfigPane = new AutobarRenamePane(me);
+          newPane(autobarConfigPane);
+        }};
+        
+        labels[1] = "Delete";
+        actions[1] = new Runnable() {public void run() {
+          Runnable yesAction = new Runnable() { 
+            public void run() {
+              deleteAutobar();
+            }
+          };
+          
+          removePane(autobarDeleteConfirmationPane);
+          autobarDeleteConfirmationPane = new YesNoPane("Delete autobar "+name+"?", yesAction);
+          newPane(autobarDeleteConfirmationPane);
+          priorityPane = autobarDeleteConfirmationPane;
+        }};
+        
+        ui.createOptionsMenu(labels, actions);
+      }
+      
+      if (!anyButtonClicked && ui.mouseInArea(0f, TOP_Y, RIGHT_X, LABEL_HEIGHT) && primaryOnce()) {
+        resizing = true;
+      }
+      if (ui.miniMenuShown()) resizing = false;
+      if (resizing) {
+        // TODO: limit to a max height. This is a complex problem because we need to account for
+        // autobars above.
+        myHeight = max(BOTTOM_Y-input.mouseY()-yFromBottom-LABEL_HEIGHT/2f, 30f);
+        
+        if (!input.primaryDown) {
+          resizing = false;
+          save();
+        }
       }
       
       display.clip(0f, TOP_Y+LABEL_HEIGHT, RIGHT_X, myHeight);
@@ -367,8 +407,32 @@ public class Sketchpad extends Screen {
       return "AutomationBar";
     }
     
-    protected void save() {
+    public void save() {
       
+    }
+    
+    public void deleteAutobar() {
+      while (saving.get()) {
+        app.delay(10);
+      }
+      
+      if (file.exists(sketchiePath+"autobars/"+name+".json")) {
+        file.recycle(sketchiePath+"autobars/"+name+".json");
+      }
+      
+      automationBars.remove(name);
+      displayAutomationBars.remove(this);
+    }
+    
+    public void rename(String newname) {
+      if (file.exists(sketchiePath+"autobars/"+name+".json")) {
+        file.mv(sketchiePath+"autobars/"+name+".json", sketchiePath+"autobars/"+newname+".json");
+      }
+      automationBars.remove(name);
+      automationBars.put(newname, this);
+      this.name = newname;
+      
+      save();
     }
     
     protected float screenXToTime(float x) {
@@ -543,6 +607,10 @@ public class Sketchpad extends Screen {
       return minValue+getNormalizedFloatVal(time)*(maxValue-minValue);
     }
     
+    private float getFloatVal(LinearPoint p) {
+      return minValue+p.val*(maxValue-minValue);
+    }
+    
     // Simply brings the last point to the end of the animation.
     @Override
     public void resizeTime() {
@@ -681,7 +749,7 @@ public class Sketchpad extends Screen {
         app.fill(255);
         app.textSize(10);
         app.textAlign(CENTER, TOP);
-        app.text(point.val, x+offX, y-19f);
+        app.text(getFloatVal(point), x+offX, y-19f);
       }
       
       return actualX;
@@ -696,9 +764,11 @@ public class Sketchpad extends Screen {
       float y = TOP_Y;
       // Set min/max button
       boolean minMaxButtonClicked = buttonImg("minmax_128", RIGHT_X*0.5f+(LABEL_HEIGHT+10f)*float(x), y, LABEL_HEIGHT, LABEL_HEIGHT);
+      anyButtonClicked |= minMaxButtonClicked;
       if (minMaxButtonClicked) {
+        input.primaryOnce = false;
         removePane(autobarConfigPane);
-        autobarConfigPane = new AutoBarMinMaxConfigurePane(this);
+        autobarConfigPane = new AutoBarMinMaxConfigurePane(this, 450f, 300f);
         input.primaryDown = false; // Bad habit
         newPane(autobarConfigPane);
         sound.playSound("select_any");
@@ -755,9 +825,6 @@ public class Sketchpad extends Screen {
       }
       return false;
     }
-    
-    
-    AtomicBoolean saving = new AtomicBoolean(false);
     
     public String getAutomationBarType() {
       return "LerpAutomationBar";
@@ -1490,7 +1557,6 @@ public class Sketchpad extends Screen {
     protected void doubleClickLineAction(int lineIndex, float x) {
       removePane(autobarEnterTextPane);
       autobarEnterTextPane = new AutoBarEnterTextPane(((ArrayList<P>)points).get(lineIndex), this);
-      autobarEnterTextPane.display();
       autobarEnterTextPane.move(max(x, 20f), min(BAR_Y-20f, HEIGHT-myLowerBarWeight-35f-autobarEnterTextPane.getHi()));
       newPane(autobarEnterTextPane);
       
@@ -1514,6 +1580,7 @@ public class Sketchpad extends Screen {
       
       if (hover && primaryOnce()) {
         if (doubleClickTimer > 0f) {
+          doubleClickTimer = 0f;
           doubleClickLineAction(lineIndex, x2);
         }
         else {
@@ -1823,27 +1890,38 @@ public class Sketchpad extends Screen {
     private float originalYpos = ypos;
     private HashMap<String, TextField> textFields = new HashMap<String, TextField>();
     public boolean showXButton = true;
+    public boolean closeHint = false;
     
-    public Pane(String name, float x, float y) {
+    public Pane(String name) {
       windowName = name;
       paneID = paneIDCounter;
       paneIDCounter++;
       
-      xpos = x;
-      ypos = y;
-      originalXpos = x;
-      originalYpos = y;
+      final float startingXPos = 200f;
+      final float startingYPos = 200f;
+      xpos = startingXPos;
+      ypos = startingYPos;
+      gui.sprite("window-"+windowName, "nothing");
+      paneWi = gui.getSprite("window-"+windowName).getWidth();
+      paneHi = gui.getSprite("window-"+windowName).getHeight();
+      originalXpos = startingXPos;
+      originalYpos = startingYPos;
     }
     
     public void bringToFront() {
       // Easy way to do this.
-      panes.remove(this);
-      panes.add(this);
+      try {
+        panes.remove(this);
+        panes.add(this);
+      }
+      catch (RuntimeException e) {
+        console.bugWarn("bringToFront(): Could not bring pane to front; pane needs to be added to list first.");
+      }
     }
     
     public void move(float x, float y) {
-      xpos = x;
-      ypos = y;
+      xpos = max(min(x, WIDTH-getWi()), 20f);
+      ypos = max(min(y, HEIGHT-myLowerBarWeight-35f), myLowerBarWeight);
     }
     
     public float getX() {
@@ -2039,20 +2117,30 @@ public class Sketchpad extends Screen {
     }
     
     public void closeCancel() {
-      panes.remove(this);
+      try {
+        panes.remove(this);
+      }
+      catch (RuntimeException e) {
+        closeHint = true;
+      }
       activePaneObject = null;
       if (priorityPane == this) priorityPane = null;
     }
     
     public void closeOK() {
       sound.playSound("select_any");
-      panes.remove(this);
+      try {
+        panes.remove(this);
+      }
+      catch (RuntimeException e) {
+        closeHint = true;
+      }
       if (priorityPane == this) priorityPane = null;
     }
   }
   
   private Pane newPane(Pane pane) {
-    panes.add(pane);
+    if (!pane.closeHint) panes.add(pane);
     forceSetActivePane(pane.paneID);
     return pane;
   }
@@ -2092,7 +2180,8 @@ public class Sketchpad extends Screen {
   
   private class TestPane extends Pane {
     public TestPane() {
-      super("Test", 400f, 500f);
+      super("Test");
+      move(400f, 500f);
     }
     
     public void display() {
@@ -2120,7 +2209,8 @@ public class Sketchpad extends Screen {
     private String[] musicFiles = null;
     
     public ConfigPane() {
-      super("Config", 400f, 200f);
+      super("Config");
+      move(400f, 200f);
       
       // Get list of music
       if (file.exists(sketchiePath+"music")) {
@@ -2315,7 +2405,8 @@ public class Sketchpad extends Screen {
   private class AutomationTypeSelectPane extends Pane {
     
     public AutomationTypeSelectPane() {
-      super("Automation selection type", 400f, 100f);
+      super("Automation selection type");
+      move(400f, 100f);
     }
     
     public void display() {
@@ -2356,9 +2447,8 @@ public class Sketchpad extends Screen {
     private int selectedAutomationType = 0;
     
     public AutomationNamePane(int automationType, float x, float y) {
-      super("Automation selection name", 400, 200);
-      xpos = x;
-      ypos = y;
+      super("Automation selection name");
+      move(x, y);
       selectedAutomationType = automationType;
     }
     
@@ -2437,7 +2527,8 @@ public class Sketchpad extends Screen {
   private class RenderOptionsPane extends Pane {
     
     public RenderOptionsPane() {
-      super("Render", 350f, 150f);
+      super("Render");
+      move(350f, 150f);
     }
     
     public void display() {
@@ -2530,7 +2621,8 @@ public class Sketchpad extends Screen {
   
   private class RenderingPane extends Pane {
     public RenderingPane() {
-      super("Rendering...", 400f, 150f);
+      super("Rendering...");
+      move(400f, 150f);
       showXButton = false;
     }
     
@@ -2592,8 +2684,9 @@ public class Sketchpad extends Screen {
   private class AutoBarMinMaxConfigurePane extends Pane {
     private LerpAutomationBar autobar;
     
-    public AutoBarMinMaxConfigurePane(LerpAutomationBar autobar) {
-      super("autobarminmaxconfigurepane", 400f, 500f);
+    public AutoBarMinMaxConfigurePane(LerpAutomationBar autobar, float x, float y) {
+      super("autobarminmaxconfigurepane");
+      move(x, y);
       this.autobar = autobar;
     }
     
@@ -2603,7 +2696,6 @@ public class Sketchpad extends Screen {
       textField("autobarminmaxconfigurepane-min", "Min value: ", str(autobar.minValue));
       textField("autobarminmaxconfigurepane-max", "Max value: ", str(autobar.maxValue));
       
-      // TODO: Only allow enter clicking if the window is active
       if (button("autobarminmaxconfigurepane-tick", "tick_128", "Confirm") || enter()) {
         try {
           float newMinValue = Float.parseFloat(getField("autobarminmaxconfigurepane-min").value);
@@ -2632,18 +2724,24 @@ public class Sketchpad extends Screen {
     private TextPoint editPoint;
     private TextAutomationBar textAutoBar;
     
-    public AutoBarEnterTextPane(TextPoint editPoint, TextAutomationBar textAutoBar) {
-      super("autobarentertextpane", 200f, 200f);
-      this.editPoint = editPoint;
+    public AutoBarEnterTextPane(TextPoint point, TextAutomationBar textAutoBar) {
+      super("autobarentertextpane");
+      move(200f, 200f);
+      
+      this.editPoint = point;
       this.textAutoBar = textAutoBar;
     }
     
     public void display() {
       super.display();
       
+      if (this.editPoint == null) {
+        console.warn("This point seems to be corrupted. Please try deleting & re-creating it.");
+        closeOK();
+        return;
+      }
       textField("autobarentertextpane-text", "Text: ", editPoint.getText());
       
-      // TODO: Only allow enter clicking if the window is active
       if (button("autobarentertextpane-tick", "tick_128", "Confirm") || enter()) {
         // Just to make it near-impossible to crash Sketchio with an outofmemory exception.
         String newText = getField("autobarentertextpane-text").value;
@@ -2662,7 +2760,8 @@ public class Sketchpad extends Screen {
   
   private class HelpMainPagePane extends Pane {
     public HelpMainPagePane() {
-      super("helpmainpagepane", 500f, 500f);
+      super("helpmainpagepane");
+      move(500f, 500f);
     }
     
     public void display() {
@@ -2689,10 +2788,74 @@ public class Sketchpad extends Screen {
   
   private class HelpContentPane extends Pane {
     public HelpContentPane() {
-      super("helpcontentpane", 800f, 600f);
+      super("helpcontentpane");
+      move(800f, 600f);
     }
   }
   
+  private class AutobarRenamePane extends Pane {
+    AutomationBar autobar = null;
+    
+    public AutobarRenamePane(AutomationBar autobar) {
+      super("autobarrenamepane");
+      this.autobar = autobar;
+      move(450f, 300f);
+    }
+    
+    public void display() {
+      super.display();
+      textSprite("autobarrenamepane-text", "Rename autobar \""+autobar.name+"\":");
+      textField("autobarrenamepane-name", "Name: ", autobar.name);
+      
+      if (button("autobarrenamepane-tick", "tick_128", "Confirm") || enter()) {
+        autobar.rename(getField("autobarrenamepane-name").value);
+        autobar.save();
+        closeOK();
+      }
+    }
+  }
+  
+  private class YesNoPane extends Pane {
+    private Runnable yesAction = null, noAction = null;
+    private String message;
+    
+    public YesNoPane(String message, Runnable yesAction, Runnable noAction) {
+      super("yesnopane");
+      this.message = message;
+      this.yesAction = yesAction;
+      this.noAction  = noAction;
+    }
+    
+    public YesNoPane(String message, Runnable yesAction) {
+      super("yesnopane");
+      this.message = message;
+      this.yesAction = yesAction;
+    }
+    
+    public YesNoPane(String message) {
+      super("yesnopane");
+      this.message = message;
+    }
+    
+    {
+      move(400f, 200f);
+    }
+    
+    public void display() {
+      super.display();
+      textSprite("yesnopane-text", message);
+      
+      if (button("yesnopane-yes", "tick_128", "Yes")) {
+        if (yesAction != null) yesAction.run();
+        closeOK();
+      }
+      
+      if (button("yesnopane-no", "cross_128", "No")) {
+        if (noAction != null) noAction.run();
+        closeOK();
+      }
+    }
+  }
   
   
   
@@ -2797,8 +2960,6 @@ public class Sketchpad extends Screen {
   // - config is saved when we click "confirm"
   // - autobars are saved as they're modified
   private void saveScripts() {
-    // Not gonna bother putting a TODO but you know that the script isn't going to stick to
-    // a keyboard forever.
     String[] strs = new String[1];
     strs[0] = code;
     file.backupMove(sketchiePath+"scripts/main.java");
@@ -3640,8 +3801,6 @@ public class Sketchpad extends Screen {
         if (rendering) {
           pause();
           beginConversion();
-          
-          // TODO: open output file
         }
         else {
           // Restart if looping, stop playing if not
@@ -3889,8 +4048,6 @@ public class Sketchpad extends Screen {
         configPane = new ConfigPane();
         newPane(configPane);
         priorityPane = configPane;
-        
-        // TODO: Close config menu
       }
       
       if (ui.button("render_button", "image_128", "Render")) {
